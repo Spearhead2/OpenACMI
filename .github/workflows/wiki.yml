@@ -42,6 +42,10 @@ jobs:
           # Everything but the wiki's own .git is replaced by the folder.
           find wiki -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           cp -r docs/wiki/. wiki/
+          # Pictures live in docs/, one folder up, and the pages point at
+          # them as ../name.png. That path does not exist on the wiki, so
+          # the published copy points at the file on main instead.
+          sed -i -E "s#\]\(\.\./([^)]+\.(png|jpg|jpeg|gif|svg))\)#](https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/docs/\1)#g" wiki/*.md
           cd wiki
           git add --all
           if git diff --cached --quiet; then
