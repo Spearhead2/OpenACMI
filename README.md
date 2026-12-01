@@ -33,6 +33,14 @@ Linux and macOS are not packaged yet. The code is meant to be portable, but so f
 
 ---
 
+## Documentation
+
+The [**OpenACMI wiki**](https://github.com/Spearhead2/OpenACMI/wiki) is the manual: installing and updating, using the viewer, threat rings, customising, and reference pages. It is still being written.
+
+It also holds a description of the [ACMI file format](https://github.com/Spearhead2/OpenACMI/wiki/ACMI-file-format) as OpenACMI reads and writes it, and the [properties OpenACMI adds](https://github.com/Spearhead2/OpenACMI/wiki/OpenACMI-extensions) to it.
+
+---
+
 ## Features
 
 ### 3D globe
