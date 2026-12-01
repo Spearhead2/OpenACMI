@@ -241,6 +241,10 @@ Two GitHub Actions workflows live in `.github/workflows`, both on Windows:
 - **Release** (`release.yml`) runs when a version tag is pushed. It tests,
   builds, packages and publishes the GitHub release.
 
+Both use the Rust version named in `rust-toolchain.toml`, as does a local build,
+so a new Rust release cannot fail a check on its own. Raise it there when you
+want a newer one.
+
 To release a version:
 
 1. In a pull request, set `version` in `Cargo.toml` and turn the changelog's

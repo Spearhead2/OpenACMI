@@ -44,9 +44,8 @@ jobs:
           }
 
       - name: Install Rust
-        run: |
-          rustup toolchain install stable --profile minimal --no-self-update
-          rustup default stable
+        # The version in rust-toolchain.toml.
+        run: rustup toolchain install --no-self-update
 
       # No build cache: a release is built from nothing.
       - name: Test
