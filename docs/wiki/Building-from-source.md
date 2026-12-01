@@ -63,6 +63,8 @@ On Windows, `tools/package.ps1` builds the same zip a release has. See [Releasin
 
 ## Updating your build
 
+>IMPORTANT: A copy built from source does not use the built-in updater, you will need to rebuild the program yourself.
+
 ```bash
 git pull
 ```
@@ -70,8 +72,6 @@ git pull
 ```bash
 cargo build --release
 ```
-
-A copy built this way does not use the built-in updater.
 
 ## If something goes wrong
 
