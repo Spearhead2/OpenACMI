@@ -13,15 +13,15 @@ The object you sit in is not drawn, so that it does not block the view.
 
 | Input | Action |
 |---|---|
-| Left or right drag | Turn your head |
-| Right button + wheel | Zoom in and out |
+| Left or right mouse click + drag | Turn your head |
+| Right mouse button + scroll wheel | Zoom in and out |
 | **FOV** slider in the View panel | Field of view |
 
 The wheel alone does nothing in the cockpit, so that a stray scroll does not move the view.
 
 ## The aircraft HUD
 
-For an aeroplane or a helicopter the display imitates a fighter's HUD:
+For an airplane or a helicopter the display imitates a fighter's HUD:
 
 | Symbol | Shows |
 |---|---|
