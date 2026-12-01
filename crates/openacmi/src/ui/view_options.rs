@@ -51,6 +51,7 @@ pub(super) fn contents(app: &mut App, ui: &mut egui::Ui) {
     ui.checkbox(&mut settings.borders.show, "Country borders");
     ui.checkbox(&mut settings.earth.show_atmosphere, "Atmosphere");
     ui.checkbox(&mut settings.earth.show_stars, "Stars").on_hover_text("The stars seen with the naked eye, placed for the recorded date and time");
+    threat_rings(ui, &mut settings.threats, &app.threat_sites);
     ui.checkbox(&mut settings.lighting.enabled, "Sun lighting");
     ui.add_enabled(
         settings.lighting.enabled,
@@ -99,5 +100,43 @@ pub(super) fn contents(app: &mut App, ui: &mut egui::Ui) {
         ui.strong("Units");
         ui.selectable_value(&mut settings.general.units, Units::Aviation, "ft / kt / nm");
         ui.selectable_value(&mut settings.general.units, Units::Metric, "metric");
+    });
+}
+
+/// Threat rings: on or off, which ranges, drawn how, and for which sides.
+fn threat_rings(ui: &mut egui::Ui, threats: &mut crate::config::Threats, sites: &[crate::threats::Site]) {
+    use crate::config::{ThreatRanges, ThreatStyle};
+    ui.checkbox(&mut threats.show, "Threat rings")
+        .on_hover_text("How far each air-defence site can shoot and see, from a list of systems with approximate ranges");
+    if !threats.show {
+        return;
+    }
+    ui.indent("threat_rings", |ui| {
+        egui::ComboBox::from_id_salt("threat_ranges").selected_text(threats.ranges.label()).width(150.0).show_ui(ui, |ui| {
+            for ranges in ThreatRanges::ALL {
+                ui.selectable_value(&mut threats.ranges, ranges, ranges.label());
+            }
+        });
+        egui::ComboBox::from_id_salt("threat_style").selected_text(threats.style.label()).width(150.0).show_ui(ui, |ui| {
+            for style in ThreatStyle::ALL {
+                ui.selectable_value(&mut threats.style, style, style.label());
+            }
+        });
+        ui.checkbox(&mut threats.merge_detection, "Merge nearby sites")
+            .on_hover_text("Where sites of one side stand together, draw one detection ring for them all, at the furthest range among them");
+        // One switch per side that has a site, or had one switched off.
+        let mut sides: Vec<String> = sites.iter().map(|site| site.coalition.clone()).chain(threats.hidden_coalitions.iter().cloned()).collect();
+        sides.retain(|side| !side.is_empty());
+        sides.sort_by_key(|side| side.to_lowercase());
+        sides.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        for side in sides {
+            let mut shown = !threats.hidden_coalitions.iter().any(|hidden| hidden.eq_ignore_ascii_case(&side));
+            if ui.checkbox(&mut shown, &side).changed() {
+                threats.hidden_coalitions.retain(|hidden| !hidden.eq_ignore_ascii_case(&side));
+                if !shown {
+                    threats.hidden_coalitions.push(side);
+                }
+            }
+        }
     });
 }

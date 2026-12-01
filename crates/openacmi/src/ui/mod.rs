@@ -10,6 +10,7 @@ pub mod hud;
 pub mod menu;
 pub mod panels;
 pub mod preferences;
+pub mod threat_editor;
 pub mod tile_cache;
 pub mod side_panel;
 pub mod timeline_bar;
@@ -31,6 +32,10 @@ pub struct UiState {
     pub connection_open: bool,
     pub preferences_open: bool,
     pub about_open: bool,
+    /// The object under the pointer in the 3D view, as of the last frame.
+    pub hovered: Option<ObjectHandle>,
+    /// The Air Defence Database window.
+    pub threat_editor: threat_editor::ThreatEditor,
     /// The user asked for an update check, so its outcome is shown even
     /// when there is nothing new.
     pub update_check_requested: bool,

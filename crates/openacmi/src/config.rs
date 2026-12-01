@@ -104,6 +104,7 @@ pub struct Settings {
     pub lighting: Lighting,
     pub camera: CameraSettings,
     pub hud: Hud,
+    pub threats: Threats,
     pub panels: Panels,
     pub graphs: Graphs,
     pub recent_files: RecentFiles,
@@ -546,6 +547,85 @@ pub struct Lighting {
 impl Default for Lighting {
     fn default() -> Self {
         Self { enabled: true, ambient: 0.35, follow_recording_time: true, sun_longitude_deg: 30.0, sun_latitude_deg: 20.0 }
+    }
+}
+
+/// Which of a site's ranges get a threat ring.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreatRanges {
+    /// How far its weapons reach.
+    Engagement,
+    /// How far its radar sees.
+    Detection,
+    #[default]
+    Both,
+}
+
+impl ThreatRanges {
+    pub const ALL: [Self; 3] = [Self::Engagement, Self::Detection, Self::Both];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Engagement => "Engagement range",
+            Self::Detection => "Detection range",
+            Self::Both => "Both ranges",
+        }
+    }
+}
+
+/// How a threat ring is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreatStyle {
+    /// The threat ring model, scaled evenly so that its rim is at the range.
+    Wall,
+    /// A circle laid over the terrain.
+    Circle,
+    #[default]
+    Both,
+}
+
+impl ThreatStyle {
+    pub const ALL: [Self; 3] = [Self::Wall, Self::Circle, Self::Both];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Wall => "Wall",
+            Self::Circle => "Circle on the ground",
+            Self::Both => "Wall and circle",
+        }
+    }
+}
+
+/// Threat rings around air-defence sites.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Threats {
+    pub show: bool,
+    pub ranges: ThreatRanges,
+    pub style: ThreatStyle,
+    /// Sides whose rings are not drawn, as recordings name them.
+    pub hidden_coalitions: Vec<String>,
+    /// Draw rings only for the sites of the primary and secondary objects.
+    pub selected_only: bool,
+    /// Where sites of one side stand together, draw one detection ring for
+    /// them all, at the furthest range among them.
+    pub merge_detection: bool,
+    pub opacity: f32,
+}
+
+impl Default for Threats {
+    fn default() -> Self {
+        Self {
+            show: true,
+            ranges: ThreatRanges::default(),
+            style: ThreatStyle::default(),
+            hidden_coalitions: Vec::new(),
+            selected_only: false,
+            merge_detection: true,
+            opacity: 0.8,
+        }
     }
 }
 
