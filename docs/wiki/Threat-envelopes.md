@@ -10,16 +10,20 @@ It applies to anything that flies: aircraft and weapons. It needs [threat rings]
 
 For the **primary** object, the [timeline](Timeline-and-playback#time-inside-threat-envelopes) carries two bands:
 
+
 | Band | Meaning |
 |---|---|
 | Amber, along the bottom | Within detection range of at least one site |
 | Red, taller | Within engagement range of at least one site |
 
+![Threat envelopes in the timeline](../timeline_threat.png)
 Hover a band to read when the stretch starts and ends. **In Threat Envelope (Timeline)** in the View panel switches the bands on and off.
 
 ### In the Telemetry panel
 
 **Air defences in reach** lists each site the object is within reach of at the time on screen, with the distance to it. A site whose engagement range it is inside is shown **in red**. See [Telemetry panel](Telemetry-panel#air-defences-in-reach).
+
+![Threat envelopes in the telemetry panel](../telemetry_threat.png)
 
 ## What "within range" means
 
