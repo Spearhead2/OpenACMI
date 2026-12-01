@@ -1,6 +1,6 @@
 # 3D models
 
-OpenACMI ships with simple generic shapes: one for a fixed-wing aircraft, one for a helicopter, a missile, a bomb, a vehicle, a ship and so on. To see real aircraft, point it at a folder of models of your own.
+OpenACMI ships with simple generic shapes: fixed-wing aircraft, helicopter, missile, bomb, vehicle, ship and so on. To see real aircraft models, point it at a folder of models of your own using the guidance below](#using-your-own-models).
 
 ## Using your own models
 
@@ -19,7 +19,7 @@ While no models of your own are found, the 3D view says so.
 | `.glb` | Binary glTF. Loads fastest, and is used when both formats exist for a model |
 | `.obj` | Wavefront OBJ |
 
-Only the shape is read. Materials and textures are ignored: every object is drawn in its [side's colour](Colours-and-coalitions).
+Only the shape is read. Materials and textures are ignored. Normals are ignored and are calculated when a model is loaded into memory. Every object is drawn in its [side's colour](Colours-and-coalitions).
 
 A model of yours with the same file name as a bundled shape replaces it.
 
