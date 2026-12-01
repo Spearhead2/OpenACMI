@@ -1,0 +1,54 @@
+# Publishes docs/wiki to the GitHub wiki whenever it changes on main.
+#
+# The wiki is a mirror of that folder: a page edited on the wiki itself is
+# overwritten, and a page deleted from the folder is deleted there.
+#
+# GitHub creates a wiki's repository only when its first page is saved in
+# the browser. Until then this workflow says so and does nothing.
+name: Wiki
+
+on:
+  push:
+    branches: [main]
+    paths: ["docs/wiki/**", ".github/workflows/wiki.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wiki
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish the wiki
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the generated tables
+        run: python3 tools/build_wiki_tables.py --check
+
+      - name: Publish
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          remote="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git"
+          if ! git clone --quiet --depth 1 "$remote" wiki; then
+            echo "::warning::The wiki has no repository yet. Save a first page at https://github.com/${GITHUB_REPOSITORY}/wiki and run this workflow again."
+            exit 0
+          fi
+          # Everything but the wiki's own .git is replaced by the folder.
+          find wiki -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -r docs/wiki/. wiki/
+          cd wiki
+          git add --all
+          if git diff --cached --quiet; then
+            echo "The wiki is already up to date."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --quiet -m "Publish docs/wiki at ${GITHUB_SHA::7}"
+          git push --quiet
+          echo "Published $(git show --stat --format= HEAD | tail -1)"
