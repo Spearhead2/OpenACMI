@@ -117,9 +117,9 @@ Other properties of object 0 are free text about the recording, shown in the Ses
 
 Object 0 also carries [events](#events).
 
-## Position and attitude: `T`
+## Object Transform: `T`
 
-`T` holds where an object is and how it is turned. Its fields are separated by `|`, in one of four layouts:
+`T` holds the object transform information - where an object is and how it is turned. Its fields are separated by `|`, in one of four layouts:
 
 | Layout | Used for |
 |---|---|
