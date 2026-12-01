@@ -7,6 +7,10 @@
 # section for it. The run tests, builds, packages (tools/package.ps1) and
 # creates the GitHub release with the zip and its notes.
 #
+# A new major or minor version (x.0.0, 0.x.0) is built from nothing. A patch
+# release (0.0.x) starts from the build cache that CI keeps for main, so it
+# is ready in a few minutes.
+#
 # Started by hand from the Actions tab it does everything but publish: the
 # zip and the notes are kept on the run to look at.
 name: Release
@@ -34,20 +38,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check the tag against Cargo.toml
-        if: github.ref_type == 'tag'
+      - name: Check the version
+        id: version
         shell: pwsh
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
-          if ("v$version" -ne $env:GITHUB_REF_NAME) {
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and "v$version" -ne $env:GITHUB_REF_NAME) {
             throw "Tag $env:GITHUB_REF_NAME does not match version $version in Cargo.toml"
           }
+          if ($version -notmatch '^\d+\.\d+\.(\d+)$') { throw "Version $version is not x.y.z" }
+          $patch = [int]$Matches[1] -ne 0
+          Write-Host "v$version is a $(if ($patch) { 'patch release: built from the cache' } else { 'major or minor release: built from nothing' })"
+          "patch=$($patch.ToString().ToLower())" >> $env:GITHUB_OUTPUT
 
       - name: Install Rust
         # The version in rust-toolchain.toml.
         run: rustup toolchain install --no-self-update
 
-      # No build cache: a release is built from nothing.
+      # Only read, and only for a patch release: the cache is the one CI saves
+      # for main (same paths and key as in ci.yml), which holds both the test
+      # and the release build.
+      - uses: actions/cache/restore@v4
+        if: steps.version.outputs.patch == 'true'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ci-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: ci-${{ runner.os }}-
+
       - name: Test
         run: cargo test --workspace --locked
 
