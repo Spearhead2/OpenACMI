@@ -58,13 +58,13 @@ Linux and macOS are not packaged yet. The code is meant to be portable, but so f
 - **Ribbon trails** for aircraft and helicopters: a band in the plane of the wings, dark on top and light underneath, so rolls are visible at a glance
 - Line trails for everything else, with altitude lines dropped to the ground
 - Labels that never overlap, and objects that stay visible from any distance
-- **Threat rings** around SAM and AAA sites: engagement range as a fading wall and detection range as a low dashed fence, a circle on the terrain, or both. Ranges come from a list of SAMs, guns and radars that you can edit and add to under **Data › Air Defence Database…**; the figures are approximate
+- **Threat rings** around SAM and AAA sites: engagement range as a fading wall and detection range as a low dashed fence, a circle on the terrain, or both. Ranges come from a list of SAMs, guns and radars that you can edit and add to under **Data › Air Defence Database…**; the figures are approximate. The timeline marks when the primary object is within their reach
 
 ### Analysis
 - **Telemetry panels** for a primary and a secondary object: position, attitude, speeds, Mach, G, AOA, turn rate and every other recorded property
 - **Graphs** of any of those against time, for each object
 - A **comparison graph** that overlays both objects and plots what relates them: distance, closure rate, bearing to target and altitude difference
-- **Derived data** where a recording lacks it - IAS, CAS, TAS, Mach, G and AOA are estimated from the flight path and standard atmosphere, and always clearly marked `DERIVED`
+- **Derived data** where a recording lacks it - IAS, CAS, TAS, Mach, G and AOA are estimated from the flight path and standard atmosphere, and always clearly marked: in amber, after a ≈
 - Event log with jump-to-event, and marks on the timeline
 
 ### Interface

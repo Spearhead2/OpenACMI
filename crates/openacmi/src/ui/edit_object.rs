@@ -9,6 +9,7 @@ use acmi_core::{known, ObjectHandle, PropId};
 
 use super::track_label;
 use crate::app::App;
+use crate::threats::{can_be_air_defence, NO_SYSTEM};
 
 /// Editable identity properties, in the order shown: `(label, property, hint)`.
 const FIELDS: [(&str, PropId, &str); 8] = [
@@ -30,6 +31,10 @@ pub struct EditObject {
     /// File name of the chosen model; empty picks one from name and type.
     shape: String,
     model_filter: String,
+    /// The air-defence system chosen by hand: empty leaves it to the name,
+    /// [`NO_SYSTEM`] makes it none.
+    system: String,
+    system_filter: String,
 }
 
 impl EditObject {
@@ -41,6 +46,8 @@ impl EditObject {
             values: FIELDS.map(|(_, prop, _)| object.text(prop).to_owned()),
             shape: object.text(known::SHAPE).to_owned(),
             model_filter: String::new(),
+            system: object.text(known::AIR_DEFENCE_SYSTEM).to_owned(),
+            system_filter: String::new(),
         })
     }
 }
@@ -81,6 +88,12 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     browse = ui.button("Browse…").on_hover_text("Use a .glb or .obj file from anywhere").clicked();
                 });
                 ui.end_row();
+                // Only what stands on the ground or floats can be an air defence.
+                if can_be_air_defence(acmi_core::TagSet::parse(&edit.values[6])) {
+                    ui.label("Air defence").on_hover_text("The system whose threat rings this object gets, from Data › Air Defence Database");
+                    system_choices(ui, app, &mut edit);
+                    ui.end_row();
+                }
             });
 
             // What the object would be drawn with, were the edits applied.
@@ -156,6 +169,36 @@ fn model_choices(ui: &mut egui::Ui, app: &App, edit: &mut EditObject) {
     });
 }
 
+/// A searchable menu of the air-defence systems, plus "automatic" and "none".
+fn system_choices(ui: &mut egui::Ui, app: &App, edit: &mut EditObject) {
+    // What the name alone would make of it, with the name as edited.
+    let by_name = app.threats.find(&edit.values[0]).map_or("none", |system| system.name.as_str());
+    let automatic = format!("Automatic (by name): {by_name}");
+    let none = "None (no threat rings)";
+    let shown = match edit.system.as_str() {
+        "" => automatic.clone(),
+        chosen if chosen.eq_ignore_ascii_case(NO_SYSTEM) => none.to_owned(),
+        chosen => chosen.to_owned(),
+    };
+    egui::ComboBox::from_id_salt("edit_object_system").selected_text(shown).width(260.0).height(320.0).show_ui(ui, |ui| {
+        ui.add(egui::TextEdit::singleline(&mut edit.system_filter).hint_text("Filter…").desired_width(f32::INFINITY));
+        if ui.selectable_label(edit.system.is_empty(), automatic).clicked() {
+            edit.system.clear();
+        }
+        if ui.selectable_label(edit.system.eq_ignore_ascii_case(NO_SYSTEM), none).clicked() {
+            edit.system = NO_SYSTEM.to_owned();
+        }
+        ui.separator();
+        let needle = edit.system_filter.to_lowercase();
+        for (system, _) in app.threats.entries() {
+            let found = needle.is_empty() || system.name.to_lowercase().contains(&needle) || system.names.iter().any(|name| name.to_lowercase().contains(&needle));
+            if found && ui.selectable_label(edit.system.eq_ignore_ascii_case(&system.name), &system.name).clicked() {
+                edit.system = system.name.clone();
+            }
+        }
+    });
+}
+
 /// Writes the edited values into the recording.
 fn apply(app: &mut App, edit: &EditObject) {
     let recording = &mut app.session.recording;
@@ -163,6 +206,9 @@ fn apply(app: &mut App, edit: &EditObject) {
         recording.edit_text(edit.handle, *prop, value.trim());
     }
     recording.edit_text(edit.handle, known::SHAPE, edit.shape.trim());
+    // A choice of system does not outlive a change to a type that has none.
+    let system = if can_be_air_defence(acmi_core::TagSet::parse(&edit.values[6])) { edit.system.trim() } else { "" };
+    recording.edit_text(edit.handle, known::AIR_DEFENCE_SYSTEM, system);
     // Redraw even while paused: models, labels and trails follow the edit.
     app.settled_frames = 0;
 }

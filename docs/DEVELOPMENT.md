@@ -159,7 +159,7 @@ closure rate (positive while closing), bearing to target and altitude delta
 (secondary relative to primary).
 
 Where a recording lacks IAS, CAS, TAS, Mach, G or AOA, they are estimated and
-marked **DERIVED** in amber, with dashed lines in graphs; hovering a value says
+marked in amber after a ≈, with dashed lines and a DERIVED badge in graphs; hovering a value says
 how. The estimates (`crates/acmi-core/src/derive.rs`) assume the standard
 atmosphere and no wind, fit the flight path over a few seconds, and need
 recorded attitude for AOA. Recorded values are always used when present.

@@ -9,14 +9,44 @@ use crate::timeline::SPEEDS;
 const LIVE_COLOR: egui::Color32 = egui::Color32::from_rgb(51, 255, 102);
 const PAUSED_COLOR: egui::Color32 = egui::Color32::from_rgb(255, 140, 26);
 
+/// When the object within reach of air defences is: the radar's, the weapons'.
+const DETECTED_COLOR: egui::Color32 = egui::Color32::from_rgb(255, 190, 70);
+const ENGAGED_COLOR: egui::Color32 = egui::Color32::from_rgb(255, 70, 70);
+/// How solid their bands in the track are.
+const DETECTED_OPACITY: f32 = 0.45;
+const ENGAGED_OPACITY: f32 = 0.6;
+
+/// Height of the whole time bar, its head included, and how far the head
+/// sticks out above and below the track, and to each side of its line.
+const BAR_HEIGHT: f32 = 30.0;
+const HEAD_OVERHANG: f32 = 4.0;
+const HEAD_HALF_WIDTH: f32 = 5.0;
+
+/// The part of the recording an object is in the world for, if that is not
+/// all of it.
+fn life(recording: &acmi_core::Recording, handle: Option<acmi_core::ObjectHandle>) -> Option<(f64, f64)> {
+    /// Nearer than this to an end of the recording is that end.
+    const SLACK_S: f64 = 0.5;
+    let object = recording.get(handle?)?;
+    let (start, end) = recording.time_range()?;
+    let first = object.track.first_time()?.max(start);
+    let last = object.removed_at().unwrap_or(end).clamp(first, end);
+    (first > start + SLACK_S || last < end - SLACK_S).then_some((first, last))
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let is_live = app.session.is_live();
+    let exposure = app.exposure().clone();
+    let lives = [
+        life(&app.session.recording, app.session.primary),
+        life(&app.session.recording, app.session.secondary).filter(|_| app.session.secondary != app.session.primary),
+    ];
     // Separate borrows: the clock is edited while the recording is read.
     let (timeline, recording) = (&mut app.session.timeline, &app.session.recording);
     let range = recording.time_range();
     let (start, end) = range.unwrap_or((0.0, 0.0));
 
-    ui.add_space(4.0);
+    ui.add_space(5.0);
     ui.horizontal(|ui| {
         ui.add_enabled_ui(range.is_some(), |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
@@ -64,17 +94,23 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
 
-            // The slider takes whatever width is left.
-            let mut time = timeline.time;
-            ui.spacing_mut().slider_width = (ui.available_width() - 12.0).max(80.0);
-            let slider = ui.add(egui::Slider::new(&mut time, start..=end.max(start + 1e-6)).show_value(false));
-            if slider.changed() {
-                timeline.seek(time, range);
+            // The track takes whatever width is left.
+            let size = egui::vec2((ui.available_width() - 6.0).max(80.0), BAR_HEIGHT);
+            let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+            let track = Track { rect: rect.shrink2(egui::vec2(HEAD_HALF_WIDTH, HEAD_OVERHANG)), start, end: end.max(start + 1e-6) };
+            if let Some(pointer) = response.interact_pointer_pos().filter(|_| response.clicked() || response.dragged()) {
+                timeline.seek(track.time_at(pointer.x), range);
             }
-            paint_event_marks(ui, slider.rect, recording.events(), start, end);
+            if ui.is_rect_visible(rect) {
+                track.paint(ui, &exposure, lives, recording.events(), timeline.time, response.hovered() || response.dragged());
+            }
+            let hover = response.hover_pos().map(|pointer| pointer.x);
+            if let Some(text) = hover.and_then(|x| track.mark_at(x, &exposure, lives)) {
+                response.on_hover_text(text);
+            }
         });
     });
-    ui.add_space(2.0);
+    ui.add_space(4.0);
 }
 
 /// What a transport button shows.
@@ -171,24 +207,104 @@ fn speed_label(speed: f64) -> String {
     }
 }
 
-/// Small ticks above the slider where notable events happened.
-fn paint_event_marks(ui: &egui::Ui, rect: egui::Rect, events: &[acmi_core::Event], start: f64, end: f64) {
-    const MAX_MARKS: usize = 2000;
-    if end <= start || events.len() > MAX_MARKS {
-        return;
+/// The track of the time bar: where it is on screen and the time it spans.
+struct Track {
+    rect: egui::Rect,
+    start: f64,
+    end: f64,
+}
+
+impl Track {
+    fn x_of(&self, time: f64) -> f32 {
+        let fraction = ((time - self.start) / (self.end - self.start)).clamp(0.0, 1.0) as f32;
+        egui::lerp(self.rect.left()..=self.rect.right(), fraction)
     }
-    // The slider's handle travels inside the rect by half its height on each side.
-    let inset = rect.height() * 0.5;
-    let painter = ui.painter();
-    for event in events {
-        let color = match event.kind {
-            EventKind::Destroyed => egui::Color32::from_rgb(255, 90, 90),
-            EventKind::Bookmark => egui::Color32::from_rgb(255, 210, 60),
-            EventKind::TakenOff | EventKind::Landed => egui::Color32::from_rgb(120, 190, 255),
-            _ => continue,
-        };
-        let fraction = ((event.time - start) / (end - start)) as f32;
-        let x = egui::lerp((rect.left() + inset)..=(rect.right() - inset), fraction);
-        painter.line_segment([egui::pos2(x, rect.top() - 1.0), egui::pos2(x, rect.top() + 4.0)], (1.5, color));
+
+    fn time_at(&self, x: f32) -> f64 {
+        let fraction = ((x - self.rect.left()) / self.rect.width().max(1.0)).clamp(0.0, 1.0) as f64;
+        self.start + fraction * (self.end - self.start)
+    }
+
+    /// The part of the track between two times, from `top` to `bottom` as
+    /// parts of its height.
+    fn stretch(&self, (from, to): (f64, f64), top: f32, bottom: f32) -> egui::Rect {
+        let (left, right) = (self.x_of(from), self.x_of(to));
+        let y = |part: f32| egui::lerp(self.rect.top()..=self.rect.bottom(), part);
+        // At least a pixel and a half wide, so that a short visit shows.
+        egui::Rect::from_min_max(egui::pos2(left, y(top)), egui::pos2(right.max(left + 1.5), y(bottom)))
+    }
+
+    /// Draws the track, what is marked in it, and the head at `time`.
+    fn paint(&self, ui: &egui::Ui, exposure: &crate::threats::Exposure, lives: [Option<(f64, f64)>; 2], events: &[acmi_core::Event], time: f64, active: bool) {
+        let visuals = ui.visuals();
+        let painter = ui.painter();
+        let rect = self.rect;
+        let ink = visuals.strong_text_color();
+        painter.rect_filled(rect, 3.0, visuals.extreme_bg_color);
+
+        // The time the primary object is in the world is lit; the secondary
+        // object's is framed.
+        if let Some(life) = lives[0] {
+            painter.rect_filled(self.stretch(life, 0.0, 1.0), 2.0, ink.gamma_multiply(0.22));
+        }
+        if let Some(life) = lives[1] {
+            let frame = egui::Stroke::new(1.0, ink.gamma_multiply(0.4));
+            painter.rect_stroke(self.stretch(life, 0.0, 1.0), 2.0, frame, egui::StrokeKind::Inside);
+        }
+
+        // Time within reach of air defences: the radars' along the bottom,
+        // the weapons' over it and taller.
+        for &stretch in &exposure.detected {
+            painter.rect_filled(self.stretch(stretch, 0.72, 1.0), 0.0, DETECTED_COLOR.gamma_multiply(DETECTED_OPACITY));
+        }
+        for &stretch in &exposure.engaged {
+            painter.rect_filled(self.stretch(stretch, 0.45, 1.0), 0.0, ENGAGED_COLOR.gamma_multiply(ENGAGED_OPACITY));
+        }
+
+        // Notable events, as ticks hanging from the top.
+        const MAX_MARKS: usize = 2000;
+        if events.len() <= MAX_MARKS {
+            for event in events {
+                let color = match event.kind {
+                    EventKind::Destroyed => egui::Color32::from_rgb(255, 90, 90),
+                    EventKind::Bookmark => egui::Color32::from_rgb(255, 210, 60),
+                    EventKind::TakenOff | EventKind::Landed => egui::Color32::from_rgb(120, 190, 255),
+                    _ => continue,
+                };
+                let x = self.x_of(event.time);
+                painter.line_segment([egui::pos2(x, rect.top()), egui::pos2(x, rect.top() + rect.height() * 0.35)], (1.5, color));
+            }
+        }
+        painter.rect_stroke(rect, 3.0, visuals.widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
+
+        // The head: a hairline at the exact time, with a pointer above it.
+        let x = (self.x_of(time) * ui.pixels_per_point()).round() / ui.pixels_per_point();
+        let color = if active { ink } else { visuals.text_color() };
+        let (top, bottom) = (rect.top() - HEAD_OVERHANG, rect.bottom() + HEAD_OVERHANG);
+        painter.line_segment([egui::pos2(x, top), egui::pos2(x, bottom)], egui::Stroke::new(3.0, visuals.extreme_bg_color.gamma_multiply(0.8)));
+        painter.line_segment([egui::pos2(x, top), egui::pos2(x, bottom)], egui::Stroke::new(1.0, color));
+        let pointer = vec![egui::pos2(x - HEAD_HALF_WIDTH, top), egui::pos2(x + HEAD_HALF_WIDTH, top), egui::pos2(x, top + HEAD_HALF_WIDTH * 1.4)];
+        painter.add(egui::Shape::convex_polygon(pointer, color, egui::Stroke::NONE));
+    }
+
+    /// What the marks under the pointer mean, if it is over any.
+    fn mark_at(&self, x: f32, exposure: &crate::threats::Exposure, lives: [Option<(f64, f64)>; 2]) -> Option<String> {
+        let clock = |time: f64| format_duration(time - self.start);
+        let within = |(from, to): (f64, f64)| x >= self.x_of(from) - 1.0 && x <= self.x_of(to) + 1.0;
+        let stretch = |what: &str, (from, to): (f64, f64)| format!("{what} from {} to {}", clock(from), clock(to));
+        let mut lines = vec![clock(self.time_at(x))];
+        for (life, who) in lives.into_iter().zip(["Primary", "Secondary"]) {
+            match life {
+                Some(life) if within(life) => lines.push(stretch(&format!("{who} object in the world"), life)),
+                Some(life) => lines.push(stretch(&format!("{who} object not in the world: it is"), life)),
+                None => {}
+            }
+        }
+        if let Some(found) = exposure.engaged.iter().copied().find(|&found| within(found)) {
+            lines.push(stretch("Primary object within engagement range of an air defence", found));
+        } else if let Some(found) = exposure.detected.iter().copied().find(|&found| within(found)) {
+            lines.push(stretch("Primary object within detection range of an air defence", found));
+        }
+        Some(lines.join("\n"))
     }
 }

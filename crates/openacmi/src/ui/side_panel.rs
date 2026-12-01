@@ -10,6 +10,48 @@ use crate::config::Units;
 use crate::quantity::{Quantity, Reading};
 use crate::session::Session;
 
+/// The air defences of other sides that an object in the air is within
+/// reach of right now, nearest danger first.
+fn threats(rows: &mut Rows<'_>, app: &App, handle: Option<ObjectHandle>, object: &acmi_core::Object, pose: &acmi_core::Pose) {
+    use crate::threats::{can_be_threatened, coalition_of, standing, threatens};
+    let settings = &app.settings.threats;
+    let Some(handle) = handle.filter(|_| settings.show && can_be_threatened(object)) else { return };
+    let hostile = app.threat_sites.iter().filter(|site| {
+        let shown = !settings.hidden_coalitions.iter().any(|side| side.eq_ignore_ascii_case(&site.coalition));
+        shown && threatens(site, handle.index(), coalition_of(object))
+    });
+    let mut hostile = hostile.peekable();
+    if hostile.peek().is_none() {
+        return;
+    }
+    let mut within: Vec<_> = hostile.filter_map(|site| Some((site, standing(site, pose.lat, pose.lon, pose.alt)?))).collect();
+    within.sort_by(|a, b| (!a.1.engaged, a.1.distance_m).partial_cmp(&(!b.1.engaged, b.1.distance_m)).unwrap_or(std::cmp::Ordering::Equal));
+
+    let (length, unit) = match app.settings.general.units {
+        Units::Aviation => (1.0 / acmi_core::geo::METERS_PER_NM, "nm"),
+        Units::Metric => (0.001, "km"),
+    };
+    rows.section("Air defences in reach");
+    if within.is_empty() {
+        rows.text("Now", "none".to_owned());
+    }
+    for (site, standing) in &within {
+        let state = match (standing.engaged, standing.spared) {
+            (true, _) => "in engagement range",
+            (false, Some(spared)) => spared,
+            (false, None) => "in detection range",
+        };
+        let text = format!("{state}, at {:.1} {unit}", standing.distance_m * length);
+        match standing.engaged {
+            true => rows.alert(&site.system, text),
+            false => rows.text(&site.system, text),
+        }
+    }
+    if within.iter().any(|(_, standing)| standing.engaged) {
+        rows.note("Inside the ring of a system and under its ceiling. Ranges are approximate; terrain and the radar's horizon are not reckoned with.");
+    }
+}
+
 pub(super) fn telemetry(ui: &mut egui::Ui, app: &App, handle: Option<ObjectHandle>, units: Units) {
     let session = &app.session;
     let Some(object) = handle.and_then(|h| session.recording.get(h)) else {
@@ -79,6 +121,8 @@ pub(super) fn telemetry(ui: &mut egui::Ui, app: &App, handle: Option<ObjectHandl
             }
         }
 
+        threats(&mut rows, app, handle, object, &pose);
+
         rows.section("Attitude");
         rows.text("Heading", format::heading(pose.heading as f64));
         rows.text("Pitch", format!("{:+.1}°", pose.pitch));
@@ -104,7 +148,7 @@ pub(super) fn telemetry(ui: &mut egui::Ui, app: &App, handle: Option<ObjectHandl
         rows.optional("Turn rate", kinematics.map(|k| format!("{:+.1} °/s", k.turn_rate)));
         quantity(&mut rows, "G", Quantity::G, &|v| format!("{v:.2} G"));
         if any_derived {
-            rows.note("≈ DERIVED: not in the recording. Estimated from the flight path, standard atmosphere, no wind. Hover a value for how.");
+            rows.note("≈ Not in the recording: estimated from the flight path, standard atmosphere, no wind. Hover a value for how.");
         }
 
         // Whatever else the recording carries for this object.
@@ -244,7 +288,12 @@ struct Row {
     value: String,
     /// Set for estimated values: how the estimate is made.
     derived: Option<&'static str>,
+    /// Drawn in the colour of danger.
+    alert: bool,
 }
+
+/// Colour of a row that tells of danger.
+const ALERT_COLOR: egui::Color32 = egui::Color32::from_rgb(255, 90, 90);
 
 /// Colour of everything that marks a value as estimated rather than recorded.
 pub(super) const DERIVED_COLOR: egui::Color32 = egui::Color32::from_rgb(255, 184, 76);
@@ -261,14 +310,19 @@ impl<'a> Rows<'a> {
     }
 
     fn text(&mut self, label: &str, value: String) {
-        self.pending.push(Row { label: label.to_owned(), value, derived: None });
+        self.pending.push(Row { label: label.to_owned(), value, derived: None, alert: false });
+    }
+
+    /// A row that tells of danger, drawn in red.
+    fn alert(&mut self, label: &str, value: String) {
+        self.pending.push(Row { label: label.to_owned(), value, derived: None, alert: true });
     }
 
     /// A row whose value is an estimate when `derived`: it is then drawn in
-    /// the derived colour with a tag, and explains itself on hover.
+    /// the derived colour after a ≈, and explains itself on hover.
     fn estimate(&mut self, label: &str, value: Option<String>, derived: bool, how: &'static str) {
         let derived = (derived && value.is_some()).then_some(how);
-        self.pending.push(Row { label: label.to_owned(), value: value.unwrap_or_else(|| format::NO_DATA.to_owned()), derived });
+        self.pending.push(Row { label: label.to_owned(), value: value.unwrap_or_else(|| format::NO_DATA.to_owned()), derived, alert: false });
     }
 
     /// A line of explanation under the rows so far, in the derived colour.
@@ -293,15 +347,15 @@ impl<'a> Rows<'a> {
         self.section += 1;
         let rows = std::mem::take(&mut self.pending);
         egui::Grid::new((self.id, self.section)).num_columns(2).striped(true).min_col_width(110.0).show(self.ui, |ui| {
-            for Row { label, value, derived } in rows {
+            for Row { label, value, derived, alert } in rows {
                 match derived {
                     Some(how) => {
                         ui.label(egui::RichText::new(label).color(DERIVED_COLOR)).on_hover_text(how);
-                        ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new(format!("≈ {value}")).monospace().color(DERIVED_COLOR)).on_hover_text(how);
-                            let tag = egui::RichText::new(" DERIVED ").small().strong().color(egui::Color32::BLACK);
-                            ui.label(tag.background_color(DERIVED_COLOR)).on_hover_text(how);
-                        });
+                        ui.label(egui::RichText::new(format!("≈ {value}")).monospace().color(DERIVED_COLOR)).on_hover_text(how);
+                    }
+                    None if alert => {
+                        ui.label(egui::RichText::new(label).color(ALERT_COLOR));
+                        ui.add(egui::Label::new(egui::RichText::new(value).monospace().color(ALERT_COLOR)).wrap());
                     }
                     None => {
                         ui.weak(label);

@@ -21,7 +21,7 @@ use std::path::Path;
 
 use acmi_core::geo::{self, EARTH_RADIUS_M};
 use acmi_core::props::known;
-use acmi_core::{Category, Object, PropKind, Recording, TagSet, Unit};
+use acmi_core::{Category, Object, ObjectHandle, PropKind, Recording, TagSet, Unit};
 use acmi_render::{CpuMesh, LineVertex};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
@@ -251,14 +251,39 @@ impl Database {
         best.max_by_key(|(rank, _)| *rank).map(|(_, index)| &self.systems[index])
     }
 
+    /// The system stored under `name`, whatever the case.
+    pub fn by_name(&self, name: &str) -> Option<&System> {
+        self.systems.iter().find(|system| system.name.eq_ignore_ascii_case(name))
+    }
+
     /// The system of `object`, if it is something on the surface of a known
     /// kind. Simulators differ in how they tag air defences (Falcon BMS
     /// calls a launcher a plain ground vehicle), so the name decides; what
     /// flies is left out, as missiles and aircraft share those names.
+    ///
+    /// A system given to the object by hand (Edit Object) comes first: that
+    /// system, or none at all.
     pub fn system_of(&self, object: &Object) -> Option<&System> {
-        let on_the_surface = matches!(object.category(), Category::Ground | Category::Ship | Category::Static);
-        (on_the_surface || object.tags().contains(TagSet::ANTI_AIRCRAFT)).then(|| self.find(object.name())).flatten()
+        if !can_be_air_defence(object.tags()) {
+            return None;
+        }
+        match object.text(known::AIR_DEFENCE_SYSTEM) {
+            "" => self.find(object.name()),
+            chosen if chosen.eq_ignore_ascii_case(NO_SYSTEM) => None,
+            // A system that is no longer in the list: back to the name.
+            chosen => self.by_name(chosen).or_else(|| self.find(object.name())),
+        }
     }
+}
+
+/// What an object's `AirDefenceSystem` property says when it is to be no
+/// air defence at all, whatever its name.
+pub const NO_SYSTEM: &str = "None";
+
+/// Whether something with these type tags can be an air-defence unit: what
+/// stands on the ground or floats, and anything tagged as anti-aircraft.
+pub fn can_be_air_defence(tags: TagSet) -> bool {
+    matches!(Category::from_tags(tags), Category::Ground | Category::Ship | Category::Static) || tags.contains(TagSet::ANTI_AIRCRAFT)
 }
 
 /// A name as the words that matter for matching: lower case, split at
@@ -304,6 +329,12 @@ pub struct Site {
     pub longitude: f64,
     pub engagement_m: Option<f64>,
     pub detection_m: Option<f64>,
+    /// Dead zone around the launcher, and the highest target it reaches
+    /// above its own ground.
+    pub min_engagement_m: Option<f64>,
+    pub ceiling_m: Option<f64>,
+    /// How high the site stands, above sea level.
+    pub altitude_m: f64,
     pub color: [u8; 3],
     /// The objects that make up the site, as indices into the recording.
     pub members: Vec<usize>,
@@ -324,6 +355,7 @@ pub struct Reach {
     pub system: String,
     pub engagement_m: Option<f64>,
     pub detection_m: Option<f64>,
+    pub min_engagement_m: Option<f64>,
     pub ceiling_m: Option<f64>,
     /// The engagement range is the recording's own, not the database's.
     pub recorded: bool,
@@ -332,6 +364,10 @@ pub struct Reach {
 /// The reach of `object` at `time`. The recording's own engagement range
 /// wins over the database.
 pub fn reach_of(database: &Database, object: &Object, time: f64) -> Option<Reach> {
+    // Told by hand to be no air defence: not even with a recorded range.
+    if object.text(known::AIR_DEFENCE_SYSTEM).eq_ignore_ascii_case(NO_SYSTEM) {
+        return None;
+    }
     let number = |prop| object.number_at(prop, PropKind::Number(Unit::Meters), time).map(f64::from).filter(|value| *value > 0.0);
     let (recorded, recorded_ceiling) = (number(known::ENGAGEMENT_RANGE), number(known::VERTICAL_ENGAGEMENT_RANGE));
     let system = database.system_of(object);
@@ -342,6 +378,7 @@ pub fn reach_of(database: &Database, object: &Object, time: f64) -> Option<Reach
         system: system.map_or_else(|| object.name().to_owned(), |system| system.name.clone()),
         engagement_m: recorded.or(system.and_then(|system| system.engagement_km).map(|km| km * 1000.0)),
         detection_m: system.and_then(|system| system.detection_km).map(|km| km * 1000.0),
+        min_engagement_m: system.and_then(|system| system.min_engagement_km).map(|km| km * 1000.0),
         ceiling_m: recorded_ceiling.or(system.and_then(|system| system.max_altitude_m)),
         recorded: recorded.is_some(),
     })
@@ -349,13 +386,28 @@ pub fn reach_of(database: &Database, object: &Object, time: f64) -> Option<Reach
 
 /// The sites in the world at `time`, nearby objects of a system merged.
 pub fn sites(database: &Database, recording: &Recording, palette: &Palette, time: f64) -> Vec<Site> {
+    let active = recording.iter().filter(|(_, object)| object.is_active_at(time));
+    sites_of(active.filter_map(|(handle, object)| Some((handle, object, reach_of(database, object, time)?))), palette, time)
+}
+
+/// Every object of a recording that is an air defence, with its reach as it
+/// was when the object appeared: what [`sites_among`] takes, worked out once
+/// for many moments.
+pub fn units(database: &Database, recording: &Recording) -> Vec<(ObjectHandle, Reach)> {
+    recording.iter().filter_map(|(handle, object)| Some((handle, reach_of(database, object, object.track.first_time()?)?))).collect()
+}
+
+/// The sites that `units` make up at `time`.
+pub fn sites_among(units: &[(ObjectHandle, Reach)], recording: &Recording, palette: &Palette, time: f64) -> Vec<Site> {
+    let active = units.iter().filter_map(|(handle, reach)| Some((*handle, recording.get(*handle)?, reach.clone())));
+    sites_of(active.filter(|(_, object, _)| object.is_active_at(time)), palette, time)
+}
+
+fn sites_of<'a>(units: impl Iterator<Item = (ObjectHandle, &'a Object, Reach)>, palette: &Palette, time: f64) -> Vec<Site> {
     // Position sums per site, for the middle of its members.
     let mut found: Vec<(Site, f64, f64)> = Vec::new();
-    for (handle, object) in recording.iter() {
-        if !object.is_active_at(time) {
-            continue;
-        }
-        let Some(Reach { system, engagement_m, detection_m, .. }) = reach_of(database, object, time) else { continue };
+    for (handle, object, reach) in units {
+        let Reach { system, engagement_m, detection_m, min_engagement_m, ceiling_m, .. } = reach;
         let Some(pose) = object.pose_at(time) else { continue };
         let coalition = coalition_of(object);
         let near = found.iter_mut().find(|(site, ..)| {
@@ -373,6 +425,9 @@ pub fn sites(database: &Database, recording: &Recording, palette: &Palette, time
                 // `None` sorts below any range, so the furthest wins.
                 site.engagement_m = site.engagement_m.into_iter().chain(engagement_m).reduce(f64::max);
                 site.detection_m = site.detection_m.into_iter().chain(detection_m).reduce(f64::max);
+                site.ceiling_m = site.ceiling_m.into_iter().chain(ceiling_m).reduce(f64::max);
+                site.min_engagement_m = site.min_engagement_m.into_iter().chain(min_engagement_m).reduce(f64::min);
+                site.altitude_m += (pose.alt - site.altitude_m) / count;
             }
             None => {
                 let [r, g, b, _] = palette.for_object(object).display.0;
@@ -383,6 +438,9 @@ pub fn sites(database: &Database, recording: &Recording, palette: &Palette, time
                     longitude: pose.lon,
                     engagement_m,
                     detection_m,
+                    min_engagement_m,
+                    ceiling_m,
+                    altitude_m: pose.alt,
                     color: [r, g, b],
                     members: vec![handle.index()],
                 };
@@ -391,6 +449,107 @@ pub fn sites(database: &Database, recording: &Recording, palette: &Palette, time
         }
     }
     found.into_iter().map(|(site, ..)| site).collect()
+}
+
+/// How something in the air stands to a site whose reach it is within.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Standing {
+    /// Over the ground, from the middle of the site.
+    pub distance_m: f64,
+    /// Within the radar's reach.
+    pub detected: bool,
+    /// Within the weapons' reach: near enough, not too near, not too high.
+    pub engaged: bool,
+    /// Why it is inside the engagement ring and yet out of the weapons' reach.
+    pub spared: Option<&'static str>,
+}
+
+/// How a point stands to `site`: `None` when it is out of all its reach.
+/// The reach is the rings and the ceiling, as flat as they are drawn: the
+/// radar's horizon and the hills in between are not reckoned with.
+pub fn standing(site: &Site, latitude: f64, longitude: f64, altitude_m: f64) -> Option<Standing> {
+    let distance_m = geo::great_circle_distance_m(site.latitude, site.longitude, latitude, longitude);
+    let detected = site.detection_m.is_some_and(|reach| distance_m <= reach);
+    let in_ring = site.engagement_m.is_some_and(|reach| distance_m <= reach);
+    if !detected && !in_ring {
+        return None;
+    }
+    let spared = if !in_ring {
+        None
+    } else if site.min_engagement_m.is_some_and(|nearest| distance_m < nearest) {
+        Some("inside its minimum range")
+    } else if site.ceiling_m.is_some_and(|ceiling| altitude_m - site.altitude_m > ceiling) {
+        Some("above its ceiling")
+    } else {
+        None
+    };
+    Some(Standing { distance_m, detected, engaged: in_ring && spared.is_none(), spared })
+}
+
+/// Whether `site` is a threat to an object of `coalition`: another side's,
+/// or of no known side, and not the object's own site.
+pub fn threatens(site: &Site, object: usize, coalition: &str) -> bool {
+    let same_side = !coalition.is_empty() && site.coalition.eq_ignore_ascii_case(coalition);
+    !same_side && !site.members.contains(&object)
+}
+
+/// Whether the envelopes of air defences matter to an object: to what flies.
+pub fn can_be_threatened(object: &Object) -> bool {
+    matches!(object.category(), Category::Aircraft | Category::Weapon)
+}
+
+/// When, over its life, an object was within reach of the other sides' air
+/// defences: stretches of time, in order.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Exposure {
+    /// Within some radar's reach.
+    pub detected: Vec<(f64, f64)>,
+    /// Within some site's weapons' reach.
+    pub engaged: Vec<(f64, f64)>,
+}
+
+/// The most moments an object's life is looked at for its [`Exposure`], and
+/// the least time between two of them.
+const EXPOSURE_SAMPLES: usize = 3000;
+const EXPOSURE_STEP_S: f64 = 0.5;
+
+/// The exposure of `subject`, leaving out the sides in `hidden`.
+pub fn exposure(database: &Database, recording: &Recording, palette: &Palette, subject: ObjectHandle, hidden: &[String]) -> Exposure {
+    let mut exposure = Exposure::default();
+    let Some(object) = recording.get(subject).filter(|object| can_be_threatened(object)) else { return exposure };
+    let (Some(first), Some(last)) = (object.track.first_time(), object.removed_at().or(object.track.last_time())) else { return exposure };
+    let units = units(database, recording);
+    if units.is_empty() || last <= first {
+        return exposure;
+    }
+    let coalition = coalition_of(object);
+    let samples = (((last - first) / EXPOSURE_STEP_S).ceil() as usize).clamp(1, EXPOSURE_SAMPLES);
+    let step = (last - first) / samples as f64;
+    for sample in 0..=samples {
+        let time = first + sample as f64 * step;
+        let Some(pose) = object.pose_at(time) else { continue };
+        let (mut detected, mut engaged) = (false, false);
+        for site in sites_among(&units, recording, palette, time) {
+            let shown = !hidden.iter().any(|side| side.eq_ignore_ascii_case(&site.coalition));
+            if !shown || !threatens(&site, subject.index(), coalition) {
+                continue;
+            }
+            if let Some(standing) = standing(&site, pose.lat, pose.lon, pose.alt) {
+                detected |= standing.detected;
+                engaged |= standing.engaged;
+            }
+        }
+        // Each moment stands for the half step before and after it.
+        let stretch = ((time - step / 2.0).max(first), (time + step / 2.0).min(last));
+        for (inside, stretches) in [(detected, &mut exposure.detected), (engaged, &mut exposure.engaged)] {
+            match stretches.last_mut() {
+                _ if !inside => {}
+                Some(before) if stretch.0 - before.1 < step / 4.0 => before.1 = stretch.1,
+                _ => stretches.push(stretch),
+            }
+        }
+    }
+    exposure
 }
 
 /// The point `distance_m` from a place along `bearing_deg`, on the sphere.
@@ -884,9 +1043,108 @@ mod tests {
             longitude: -115.0,
             engagement_m: Some(24_000.0),
             detection_m: Some(75_000.0),
+            min_engagement_m: Some(4_000.0),
+            ceiling_m: Some(14_000.0),
+            altitude_m: 500.0,
             color: [255, 77, 77],
             members: vec![member],
         }
+    }
+
+    /// A recording of the lines given, after the two header lines.
+    fn recording(lines: &str) -> Recording {
+        let mut recording = Recording::new();
+        let mut parser = acmi_core::Parser::new();
+        for line in "FileType=text/acmi/tacview\nFileVersion=2.2".lines().chain(lines.lines()) {
+            parser.feed_line(&mut recording, line.trim()).unwrap();
+        }
+        recording
+    }
+
+    #[test]
+    fn a_system_given_by_hand_comes_before_the_name() {
+        let database = database();
+        let mut recording = recording(
+            "#0
+             a1,T=-115|36|500,Type=Ground+Vehicle,Name=Truck,Coalition=Enemies
+             a2,T=-115|36.5|500,Type=Ground+AntiAircraft,Name=SA-6,Coalition=Enemies
+             a3,T=-115|37|9000,Type=Air+FixedWing,Name=F-16C,Coalition=Allies",
+        );
+        let handle = |id| recording.find(id).unwrap();
+        let (truck, sam, jet) = (handle(0xa1), handle(0xa2), handle(0xa3));
+        let system = |recording: &Recording, handle| database.system_of(recording.object(handle)).map(|system| system.name.clone());
+        assert_eq!((system(&recording, truck), system(&recording, sam).is_some()), (None, true));
+
+        // A plain truck becomes a Hawk, and the SA-6 nothing at all.
+        recording.edit_text(truck, known::AIR_DEFENCE_SYSTEM, "mim-23 hawk");
+        recording.edit_text(sam, known::AIR_DEFENCE_SYSTEM, NO_SYSTEM);
+        assert_eq!(system(&recording, truck).as_deref(), Some("MIM-23 Hawk"));
+        assert_eq!(system(&recording, sam), None);
+        assert_eq!(reach_of(&database, recording.object(sam), 0.0), None);
+        let sites = sites(&database, &recording, &Palette::default(), 0.0);
+        assert_eq!(sites.iter().map(|site| site.system.as_str()).collect::<Vec<_>>(), ["MIM-23 Hawk"]);
+
+        // What flies takes no system, and a system that is gone leaves the name to decide.
+        recording.edit_text(jet, known::AIR_DEFENCE_SYSTEM, "MIM-23 Hawk");
+        recording.edit_text(sam, known::AIR_DEFENCE_SYSTEM, "No such system");
+        assert_eq!(system(&recording, jet), None);
+        assert!(system(&recording, sam).is_some_and(|name| name.starts_with("SA-6")));
+        // Taking the choice away again does the same.
+        recording.edit_text(truck, known::AIR_DEFENCE_SYSTEM, "");
+        assert_eq!(system(&recording, truck), None);
+    }
+
+    #[test]
+    fn standing_to_a_site_is_range_dead_zone_and_ceiling() {
+        // 24 km and 75 km rings, a 4 km dead zone, and 14 km of ceiling above 500 m.
+        let site = site("Enemies", 0);
+        let at = |km: f64, altitude: f64| standing(&site, 36.0 + km / 111.195, -115.0, altitude);
+        assert_eq!(at(100.0, 5000.0), None);
+        let seen = at(50.0, 5000.0).unwrap();
+        assert_eq!((seen.detected, seen.engaged, seen.spared), (true, false, None));
+        assert!((seen.distance_m - 50_000.0).abs() < 100.0, "{}", seen.distance_m);
+        let inside = at(20.0, 5000.0).unwrap();
+        assert_eq!((inside.detected, inside.engaged, inside.spared), (true, true, None));
+        assert!(at(20.0, 14_400.0).unwrap().engaged);
+        let high = at(20.0, 14_600.0).unwrap();
+        assert_eq!((high.detected, high.engaged, high.spared), (true, false, Some("above its ceiling")));
+        let overhead = at(2.0, 5000.0).unwrap();
+        assert_eq!((overhead.engaged, overhead.spared), (false, Some("inside its minimum range")));
+
+        // Its own side's site, and the site it is part of, are no threat.
+        assert!(threatens(&site, 7, "Allies") && threatens(&site, 7, ""));
+        assert!(!threatens(&site, 7, "enemies") && !threatens(&site, 0, "Allies"));
+    }
+
+    #[test]
+    fn exposure_is_the_time_spent_within_reach() {
+        // A jet flies north over an SA-6 at 250 m/s for 800 s: from 100 km
+        // south of it to 100 km north. A friendly SA-6 stands under its start.
+        let database = database();
+        let south = 36.0 - 100.0 / 111.195;
+        let north = 36.0 + 100.0 / 111.195;
+        let recording = recording(&format!(
+            "#0
+             a1,T=-115|36|500,Type=Ground+AntiAircraft,Name=SA-6,Coalition=Enemies
+             a2,T=-115|{south}|500,Type=Ground+AntiAircraft,Name=SA-6,Coalition=Allies
+             b1,T=-115|{south}|6000,Type=Air+FixedWing,Name=F-16C,Coalition=Allies
+             #800
+             b1,T=-115|{north}|6000"
+        ));
+        let jet = recording.find(0xb1).unwrap();
+        let exposure_of = |hidden: &[String]| exposure(&database, &recording, &Palette::default(), jet, hidden);
+        let exposure = exposure_of(&[]);
+        // Detected within 75 km: from 100 s to 700 s. Engaged within 24 km:
+        // from 304 s to 496 s.
+        let near = |stretches: &[(f64, f64)], wanted: &[(f64, f64)]| {
+            stretches.len() == wanted.len() && stretches.iter().zip(wanted).all(|(a, b)| (a.0 - b.0).abs() < 2.0 && (a.1 - b.1).abs() < 2.0)
+        };
+        assert!(near(&exposure.detected, &[(100.0, 700.0)]), "{:?}", exposure.detected);
+        assert!(near(&exposure.engaged, &[(304.0, 496.0)]), "{:?}", exposure.engaged);
+        // With that side switched off, nothing; and a site has no exposure.
+        assert_eq!(exposure_of(&["enemies".to_owned()]), Exposure::default());
+        let sam = recording.find(0xa1).unwrap();
+        assert_eq!(super::exposure(&database, &recording, &Palette::default(), sam, &[]), Exposure::default());
     }
 
     #[test]

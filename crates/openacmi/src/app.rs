@@ -38,6 +38,9 @@ pub struct App {
     /// The sites the rings were last built for, and what they depended on.
     pub(crate) threat_sites: Vec<crate::threats::Site>,
     threat_key: Option<u64>,
+    /// When the primary object was within reach of air defences, and what
+    /// that was worked out from.
+    exposure: (Option<u64>, crate::threats::Exposure),
     /// `--hover`: an object treated as under the pointer.
     pub(crate) forced_hover: Option<ObjectHandle>,
     /// Checks for and installs new releases.
@@ -143,6 +146,7 @@ impl App {
             threat_profile,
             threat_sites: Vec::new(),
             threat_key: None,
+            exposure: (None, crate::threats::Exposure::default()),
             forced_hover: None,
             updater,
             user_data,
@@ -491,7 +495,8 @@ impl App {
         // Line between the primary and secondary objects.
         let mut overlay = Vec::new();
         if let (Some(a), Some(b)) = (self.session.primary, self.session.secondary) {
-            let position = |h: ObjectHandle| recording.get(h)?.pose_at(time).map(|pose| pose.world_position());
+            // Only between two objects that are both in the world right now.
+            let position = |h: ObjectHandle| recording.get(h).filter(|object| object.is_active_at(time))?.pose_at(time).map(|pose| pose.world_position());
             if let (Some(a), Some(b), true) = (position(a), position(b), a != b) {
                 let color = self.settings.objects.relation_line_color.0;
                 overlay.extend([LineVertex::new(a, color), LineVertex::new(b, color)]);
@@ -544,6 +549,26 @@ impl App {
         if let Err(err) = written {
             self.ui.error = Some(format!("Cannot save your air-defence systems to {}: {err}", path.display()));
         }
+    }
+
+    /// When the primary object was within reach of the other sides' air
+    /// defences. Nothing while threat rings, or their marks on the timeline,
+    /// are switched off.
+    pub(crate) fn exposure(&mut self) -> &crate::threats::Exposure {
+        use std::hash::{Hash, Hasher};
+        let (session, settings) = (&self.session, &self.settings.threats);
+        let primary = session.primary.filter(|_| settings.show && settings.timeline);
+        // A live recording grows all the time: look again every few seconds.
+        let end = session.recording.time_range().map(|(_, end)| if session.is_live() { (end / 5.0).floor() } else { end });
+        let mut hasher = rustc_hash::FxHasher::default();
+        (primary.map(|handle| handle.index()), session.generation(), session.recording.revision(), self.threats.revision()).hash(&mut hasher);
+        (&settings.hidden_coalitions, end.map(f64::to_bits)).hash(&mut hasher);
+        let key = hasher.finish();
+        if self.exposure.0 != Some(key) {
+            let exposure = primary.map(|primary| crate::threats::exposure(&self.threats, &session.recording, &self.palette, primary, &settings.hidden_coalitions));
+            self.exposure = (Some(key), exposure.unwrap_or_default());
+        }
+        &self.exposure.1
     }
 
     /// The threat rings, when the sites, the settings or the terrain under

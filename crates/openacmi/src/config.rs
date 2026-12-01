@@ -430,7 +430,7 @@ impl Default for Objects {
             scaling: Scaling::default(),
             show_labels: true,
             max_labels: 250,
-            relation_line_color: Rgba([255, 204, 51, 217]),
+            relation_line_color: RELATION_LINE_TURQUOISE,
             visible_categories: [true; acmi_core::Category::COUNT],
         }
     }
@@ -550,6 +550,11 @@ impl Default for Lighting {
     }
 }
 
+/// Colour of the line between the primary and the secondary object: today's
+/// default, and the default up to v0.4.1.
+const RELATION_LINE_TURQUOISE: Rgba = Rgba([64, 224, 208, 230]);
+const RELATION_LINE_YELLOW: Rgba = Rgba([255, 204, 51, 217]);
+
 /// Which of a site's ranges get a threat ring.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -569,7 +574,7 @@ impl ThreatRanges {
         match self {
             Self::Engagement => "Engagement range",
             Self::Detection => "Detection range",
-            Self::Both => "Both ranges",
+            Self::Both => "Detection & Engagement",
         }
     }
 }
@@ -612,6 +617,9 @@ pub struct Threats {
     /// Where sites of one side stand together, draw one detection ring for
     /// them all, at the furthest range among them.
     pub merge_detection: bool,
+    /// Mark on the timeline when the primary object is within reach of
+    /// another side's air defences.
+    pub timeline: bool,
     pub opacity: f32,
 }
 
@@ -624,6 +632,7 @@ impl Default for Threats {
             hidden_coalitions: Vec::new(),
             selected_only: false,
             merge_detection: true,
+            timeline: true,
             opacity: 0.8,
         }
     }
@@ -929,12 +938,22 @@ impl Settings {
 
     /// Loads settings, falling back to defaults when the file is missing or invalid.
     pub fn load(path: &Path) -> Self {
-        match fs::read_to_string(path) {
+        let mut settings = match fs::read_to_string(path) {
             Ok(text) => toml::from_str(&text).unwrap_or_else(|err| {
                 log::error!("ignoring invalid settings file {}: {err}", path.display());
                 Self::default()
             }),
             Err(_) => Self::default(),
+        };
+        settings.adopt_new_defaults();
+        settings
+    }
+
+    /// Moves a value that is still an earlier version's default to today's.
+    /// A value the user chose is left alone.
+    fn adopt_new_defaults(&mut self) {
+        if self.objects.relation_line_color == RELATION_LINE_YELLOW {
+            self.objects.relation_line_color = RELATION_LINE_TURQUOISE;
         }
     }
 
@@ -954,6 +973,20 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_earlier_default_line_colour_becomes_turquoise() {
+        let mut settings = Settings::default();
+        assert_eq!(settings.objects.relation_line_color, RELATION_LINE_TURQUOISE);
+        // As saved by a version whose line was yellow.
+        settings.objects.relation_line_color = RELATION_LINE_YELLOW;
+        settings.adopt_new_defaults();
+        assert_eq!(settings.objects.relation_line_color, RELATION_LINE_TURQUOISE);
+        // A colour of the user's own stays.
+        settings.objects.relation_line_color = Rgba([10, 20, 30, 255]);
+        settings.adopt_new_defaults();
+        assert_eq!(settings.objects.relation_line_color, Rgba([10, 20, 30, 255]));
+    }
 
     #[test]
     fn panel_layout_round_trips_and_old_settings_still_load() {
