@@ -58,9 +58,19 @@ const HIGHLIGHT_SOLID: f32 = 2.2;
 /// The circle of such a site is drawn again this far inside and outside, as
 /// a part of its radius, to thicken it.
 const HIGHLIGHT_SPREAD: f64 = 0.004;
-/// How solid the middle of a wall is: the weapons' reach, and the radar's.
+/// How far up a wall, as a part of its height, it has stopped following
+/// the ground below it and is level.
+const LEVEL_BY: f32 = 0.35;
+/// How solid the middle of the wall at the weapons' reach is.
 const ENGAGEMENT_ALPHA: f32 = 0.3;
-const DETECTION_ALPHA: f32 = 0.14;
+/// The low fence at a detection range: how high it stands as a part of the
+/// ring's radius, how many dashes go around, how solid it is at the ground,
+/// and how far its colour goes towards white.
+const FENCE_HEIGHT: f32 = 0.06;
+const FENCE_DASHES: usize = 180;
+const FENCE_ROWS: usize = 6;
+const FENCE_ALPHA: f32 = 0.45;
+const FENCE_WHITE: f32 = 0.5;
 
 /// One air-defence system of the database: a weapon, a radar, or both.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -420,12 +430,18 @@ fn ring_of(segments: usize, latitude: f64, longitude: f64, radius_m: f64, ground
 pub struct Profile {
     /// `(radius, height)`, bottom first. The widest radius is 1.
     rows: Vec<(f32, f32)>,
+    /// The parts of a full turn the wall stands on, as `(from, to)` between
+    /// 0 and 1, for a wall of dashes. Empty for a whole ring.
+    spans: Vec<(f32, f32)>,
+    /// Most solid at the bottom and fading out upwards, where a wall is
+    /// otherwise most solid half-way up.
+    rising: bool,
 }
 
 impl Default for Profile {
     /// A plain upright band.
     fn default() -> Self {
-        Self { rows: vec![(1.0, 0.0), (1.0, 0.15), (1.0, 0.3)] }
+        Self { rows: vec![(1.0, 0.0), (1.0, 0.15), (1.0, 0.3)], spans: Vec::new(), rising: false }
     }
 }
 
@@ -455,15 +471,28 @@ impl Profile {
         }
         // A few rows are enough for a smooth curve.
         let rows = all.len().min(MAX_WALL_ROWS);
-        Some(Self { rows: (0..rows).map(|row| all[row * (all.len() - 1) / (rows - 1)]).collect() })
+        let rows = (0..rows).map(|row| all[row * (all.len() - 1) / (rows - 1)]).collect();
+        Some(Self { rows, spans: Vec::new(), rising: false })
+    }
+
+    /// A low upright line of dashes that stands on the ground and fades out
+    /// upwards: the mark of a detection range.
+    pub fn fence() -> Self {
+        let rows = (0..FENCE_ROWS).map(|row| (1.0, FENCE_HEIGHT * row as f32 / (FENCE_ROWS - 1) as f32)).collect();
+        let dash = 1.0 / FENCE_DASHES as f32;
+        let spans = (0..FENCE_DASHES).map(|step| (step as f32 * dash, (step as f32 + 0.5) * dash)).collect();
+        Self { rows, spans, rising: true }
     }
 
     /// How solid the wall is at a row: nothing at the bottom and the top,
-    /// most in between.
+    /// most in between. A rising one is solid at the bottom.
     fn fade(&self, row: usize) -> f32 {
         let (bottom, top) = (self.rows[0].1, self.rows[self.rows.len() - 1].1);
-        let along = (self.rows[row].1 - bottom) / (top - bottom).max(f32::EPSILON);
-        (std::f32::consts::PI * along.clamp(0.0, 1.0)).sin()
+        let along = ((self.rows[row].1 - bottom) / (top - bottom).max(f32::EPSILON)).clamp(0.0, 1.0);
+        if self.rising {
+            return (1.0 - along).powi(2);
+        }
+        (std::f32::consts::PI * along).sin()
     }
 }
 
@@ -531,9 +560,21 @@ fn wall(
 ) {
     let around = std::f64::consts::TAU * radius_m;
     let columns = ((around / MAX_SEGMENT_M).ceil() as usize).clamp(MIN_SEGMENTS, MAX_WALL_COLUMNS);
+    // The wall stands on the ground below its rim, which rises and falls
+    // around the ring, and levels out above it to the height of the ground
+    // at the site, so that its top is even. A low fence follows the ground.
+    let level = ground(latitude, longitude).unwrap_or(0.0).max(0.0);
+    let (bottom, top) = (profile.rows[0].1, profile.rows[profile.rows.len() - 1].1);
+    let levelled = |height: f32| -> f64 {
+        if profile.rising {
+            return 0.0;
+        }
+        let along = ((height - bottom) / (top - bottom).max(f32::EPSILON) / LEVEL_BY).clamp(0.0, 1.0) as f64;
+        along * along * (3.0 - 2.0 * along)
+    };
     // One column of vertices per step around, each row at its own distance and height.
-    let column = |step: usize| -> Vec<LineVertex> {
-        let bearing = (step % columns) as f64 * 360.0 / columns as f64;
+    let column = |turn: f64| -> Vec<LineVertex> {
+        let bearing = turn.rem_euclid(1.0) * 360.0;
         let rim = destination(latitude, longitude, bearing, radius_m);
         let base = ground(rim.0, rim.1).unwrap_or(0.0).max(0.0);
         (0..profile.rows.len())
@@ -541,17 +582,25 @@ fn wall(
                 let (radius, height) = profile.rows[row];
                 let (lat, lon) = destination(latitude, longitude, bearing, radius_m * radius as f64);
                 let color = [r, g, b, (profile.fade(row) * alpha * 255.0).round() as u8];
-                LineVertex::new(geo::geo_to_world(lat, lon, base + height as f64 * radius_m), color)
+                let stands_on = base + (level - base) * levelled(height);
+                LineVertex::new(geo::geo_to_world(lat, lon, stands_on + height as f64 * radius_m), color)
             })
             .collect()
     };
-    let mut left = column(0);
-    for step in 1..=columns {
-        let right = column(step);
-        for row in 0..profile.rows.len() - 1 {
-            out.extend([left[row], right[row], right[row + 1], left[row], right[row + 1], left[row + 1]]);
+    // A whole ring, or one stretch of wall for each dash.
+    let whole = [(0.0, 1.0)];
+    let spans = if profile.spans.is_empty() { &whole[..] } else { &profile.spans[..] };
+    for &(from, to) in spans {
+        let (from, to) = (from as f64, to as f64);
+        let steps = (((to - from) * columns as f64).round() as usize).max(1);
+        let mut left = column(from);
+        for step in 1..=steps {
+            let right = column(from + (to - from) * step as f64 / steps as f64);
+            for row in 0..profile.rows.len() - 1 {
+                out.extend([left[row], right[row], right[row + 1], left[row], right[row + 1], left[row + 1]]);
+            }
+            left = right;
         }
-        left = right;
     }
 }
 
@@ -575,6 +624,7 @@ pub fn geometry(
         let hidden = settings.hidden_coalitions.iter().any(|coalition| coalition.eq_ignore_ascii_case(&site.coalition));
         !hidden && (!settings.selected_only || site.members.iter().any(|member| selected.contains(member)))
     };
+    let fence = Profile::fence();
     for (index, site) in sites.iter().enumerate() {
         if !shown(site) {
             continue;
@@ -592,6 +642,13 @@ pub fn geometry(
         let lit = highlighted.is_some_and(|object| site.members.contains(&object));
         let color = if lit { site.color.map(|channel| channel + ((255 - channel) as f32 * HIGHLIGHT_WHITE) as u8) } else { site.color };
         let mut draw = |radius_m: f64, solid: f32, dashed: bool| {
+            // The weapons' reach is the wall of the threat ring model. The
+            // radar's is a paler low fence, and its circle is dashed.
+            let (profile, solid, color) = if dashed {
+                (&fence, solid, color.map(|channel| channel + ((255 - channel) as f32 * FENCE_WHITE) as u8))
+            } else {
+                (profile, solid, color)
+            };
             if settings.style != ThreatStyle::Circle {
                 let place = (site.latitude, site.longitude);
                 let solid = (solid * opacity * if lit { HIGHLIGHT_SOLID } else { 1.0 }).min(1.0);
@@ -605,7 +662,7 @@ pub fn geometry(
             draw(engagement_m, ENGAGEMENT_ALPHA, false);
         }
         if let Some(detection_m) = site.detection_m.filter(|_| settings.ranges != ThreatRanges::Engagement && !outranged) {
-            draw(detection_m, DETECTION_ALPHA, true);
+            draw(detection_m, FENCE_ALPHA, true);
         }
     }
     geometry
@@ -919,9 +976,33 @@ mod tests {
     }
 
     #[test]
+    fn a_wall_follows_the_ground_at_its_foot_and_is_level_at_its_top() {
+        // Hills: the ground is 3 km higher east of the site than west of it.
+        let hills = |_: f64, longitude: f64| Some(if longitude > -115.0 { 3000.0 } else { 0.0 });
+        let altitude = |vertex: &LineVertex| {
+            let world = DVec3::from_array(vertex.position.high.map(f64::from)) + DVec3::from_array(vertex.position.low.map(f64::from));
+            geo::world_to_geo(world).2
+        };
+        let spread = |profile: &Profile, row: usize| {
+            let mut wall_of = Vec::new();
+            wall(&mut wall_of, profile, (36.0, -115.0), 24_000.0, [10, 20, 30], 0.5, &hills);
+            // The first vertex of each quad is the left column's, at its lower row.
+            let rows = profile.rows.len() - 1;
+            let at: Vec<f64> = wall_of.chunks_exact(6).skip(row.min(rows - 1)).step_by(rows).map(|quad| altitude(&quad[if row == rows { 5 } else { 0 }])).collect();
+            at.iter().copied().fold(f64::MIN, f64::max) - at.iter().copied().fold(f64::MAX, f64::min)
+        };
+        let ring = Profile { rows: vec![(1.0, 0.0), (1.0, 0.2), (0.9, 0.7), (0.7, 1.0)], spans: Vec::new(), rising: false };
+        assert!((spread(&ring, 0) - 3000.0).abs() < 1.0, "{}", spread(&ring, 0));
+        assert!(spread(&ring, 2) < 1.0 && spread(&ring, 3) < 1.0, "{} {}", spread(&ring, 2), spread(&ring, 3));
+        // The fence keeps to the ground all the way up.
+        let fence = Profile::fence();
+        assert!((spread(&fence, FENCE_ROWS - 1) - 3000.0).abs() < 1.0, "{}", spread(&fence, FENCE_ROWS - 1));
+    }
+
+    #[test]
     fn a_wall_fades_out_at_its_top_and_bottom() {
         let mut walls = Vec::new();
-        let profile = Profile { rows: vec![(1.0, -0.1), (1.0, 0.2), (0.9, 0.7), (0.7, 1.0)] };
+        let profile = Profile { rows: vec![(1.0, -0.1), (1.0, 0.2), (0.9, 0.7), (0.7, 1.0)], spans: Vec::new(), rising: false };
         wall(&mut walls, &profile, (36.0, -115.0), 24_000.0, [10, 20, 30], 0.5, &|_, _| Some(1000.0));
         let (mut lowest, mut highest) = (f64::MAX, f64::MIN);
         for vertex in &walls {
@@ -953,4 +1034,29 @@ mod tests {
         // A model with no height has no cross-section.
         assert_eq!(Profile::from_mesh(&CpuMesh { vertices: Vec::new(), radius: 0.0 }), None);
     }
+
+    #[test]
+    fn a_detection_range_is_a_low_pale_fence() {
+        let flat = |_: f64, _: f64| None;
+        let sites = [site("Enemies", 0)];
+        let profile = Profile::default();
+        let walls = |ranges| {
+            let settings = Threats { style: ThreatStyle::Wall, ranges, ..Threats::default() };
+            geometry(&sites, &settings, &[], None, &profile, &flat).walls
+        };
+        let (engagement, fence) = (walls(ThreatRanges::Engagement), walls(ThreatRanges::Detection));
+        // Dashes: one stretch of wall each, two triangles per row.
+        assert_eq!(fence.len(), FENCE_DASHES * (FENCE_ROWS - 1) * 6);
+        // Solid at the ground, gone at the top, and paler than the site's colour.
+        let most = fence.iter().map(|vertex| vertex.color[3]).max().unwrap();
+        assert_eq!(fence[0].color[3], most);
+        assert!(fence.iter().any(|vertex| vertex.color[3] == 0));
+        assert!(fence[0].color[1] > engagement[0].color[1] && fence[0].color[2] > engagement[0].color[2]);
+        // Far lower than the threat ring model stands at the same range.
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/meshes");
+        let ring = Profile::from_mesh(&acmi_render::mesh::load_model(&folder.join("Core.ThreatRing.obj")).unwrap()).unwrap();
+        let top = |profile: &Profile| profile.rows[profile.rows.len() - 1].1;
+        assert!(top(&Profile::fence()) < top(&ring) / 10.0);
+    }
+
 }

@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v0.4.1] - 2026-12-01
+
+### Changed
+- A site's detection range is now marked by a low fence of fine dashes, paler than the site's colour and fading upwards from the ground, so that it is easy to tell from the tall wall at the engagement range. It used to be a second, fainter wall
+- The threat ring model is redrawn
+
+### Fixed
+- The top of a threat ring's wall is level. Over hills and mountains it used to rise and fall with the ground below it; now only the foot of the wall follows the terrain
+
+---
+
 ## [v0.4.0] - 2026-11-30
 
 ### Added
@@ -109,6 +120,7 @@ Initial source release. OpenACMI is now written in Rust, on wgpu and egui.
 
 ---
 
+[v0.4.1]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.4.1
 [v0.4.0]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.4.0
 [v0.3.1]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.3.1
 [v0.3.0]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.3.0
