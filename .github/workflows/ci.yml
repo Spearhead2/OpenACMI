@@ -4,8 +4,10 @@ name: CI
 
 on:
   pull_request:
+    paths-ignore: ["docs/wiki/**"]
   push:
     branches: [main]
+    paths-ignore: ["docs/wiki/**"]
 
 permissions:
   contents: read

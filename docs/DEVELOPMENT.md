@@ -271,6 +271,26 @@ without publishing anything.
 on the zip's name (`OpenACMI-vX.Y.Z-windows-x64.zip`) and on its single top
 folder, so change those with care.
 
+## The wiki
+
+The pages of the [GitHub wiki](https://github.com/Spearhead2/OpenACMI/wiki) are
+kept in `docs/wiki`, one Markdown file per page, and go through pull requests
+like the code. The Wiki workflow (`wiki.yml`) copies the folder to the wiki
+whenever it changes on `main`; the wiki is a mirror, so an edit made on the
+wiki itself is overwritten.
+
+- A page's file name is its title with hyphens for spaces. Link to another
+  page by that name without `.md`: `[Threat rings](Threat-rings)`.
+- `_Sidebar.md` and `_Footer.md` are shown on every page. A new page needs a
+  line in the sidebar and in `Home.md`.
+- Some tables are generated: the properties and type tags on
+  `ACMI-file-format.md` from `acmi-core`, and the systems on
+  `Air-Defence-Database.md` from `assets/threats.toml`. After changing
+  `props.rs`, `tags.rs` or `threats.toml`, run
+  `python tools/build_wiki_tables.py`; the workflow refuses to publish a page
+  that is out of date. A property OpenACMI adds to the format also gets a
+  section in `OpenACMI-extensions.md`.
+
 ## Differences from the Godot version
 
 Added: lossless loading by default (frame decimation is now opt-in via

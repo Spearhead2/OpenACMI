@@ -5,7 +5,7 @@
 
 > A community-built alternative to Tacview - replay your flights, analyse engagements, and monitor live telemetry from any simulator or data source that speaks the ACMI 2.x protocol.
 
-<img src="docs/screenshot.png" width="850" alt="OpenACMI following an F-16 over Nevada, with telemetry, graphs and a comparison against a second aircraft">
+<img src="docs/screenshot.png" width="850" alt="OpenACMI following an F-16 over a coastline, with the telemetry panel, graphs of altitude, ground speed and G, and the view options">
 
 ---
 
@@ -30,6 +30,14 @@ Then **File › Open** an `.acmi` file (plain or zipped), or drop one onto the w
 You need a GPU with DirectX 12, Vulkan or Metal. Terrain and satellite imagery are streamed from the internet the first time you look at a place and kept on disk afterwards; everything else works offline.
 
 Linux and macOS are not packaged yet. The code is meant to be portable, but so far it has only been built and tested on Windows - see [Building from source](#building-from-source) if you want to try.
+
+---
+
+## Documentation
+
+The [**OpenACMI wiki**](https://github.com/Spearhead2/OpenACMI/wiki) is the manual: installing and updating, using the viewer, threat rings, customising, and reference pages. It is still being written.
+
+It also holds a description of the [ACMI file format](https://github.com/Spearhead2/OpenACMI/wiki/ACMI-file-format) as OpenACMI reads and writes it, and the [properties OpenACMI adds](https://github.com/Spearhead2/OpenACMI/wiki/OpenACMI-extensions) to it.
 
 ---
 
