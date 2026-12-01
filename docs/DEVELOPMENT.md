@@ -256,6 +256,10 @@ To release a version:
    git push origin vX.Y.Z
    ```
 
+A new major or minor version (`x.0.0`, `0.x.0`) is built from nothing, which
+takes about 20 minutes. A patch release (`0.0.x`) starts from the build cache CI
+keeps for `main` and takes a few.
+
 The workflow refuses a tag that does not match `Cargo.toml`. The release notes
 are that version's changelog section, with the download instructions and the
 zip's SHA-256 around it; edit them on GitHub afterwards if they need more.
