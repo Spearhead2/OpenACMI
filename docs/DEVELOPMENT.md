@@ -231,6 +231,38 @@ box, and pixels convert to coordinates by proportion. It shows the ground
 colours as baked into tiles, without the application's sun lighting or
 atmosphere.
 
+## Checks and releases
+
+Two GitHub Actions workflows live in `.github/workflows`, both on Windows:
+
+- **CI** (`ci.yml`) runs on every pull request and every change to `main`:
+  `cargo clippy` with warnings as errors, `cargo test`, a release build, and
+  the packaging step. The zip is kept on the run for 14 days.
+- **Release** (`release.yml`) runs when a version tag is pushed. It tests,
+  builds, packages and publishes the GitHub release.
+
+To release a version:
+
+1. In a pull request, set `version` in `Cargo.toml` and turn the changelog's
+   `Unreleased` section into `## [vX.Y.Z] - date` (with its link at the bottom).
+2. Once it is merged, tag `main` and push the tag:
+
+   ```sh
+   git tag vX.Y.Z origin/main
+   git push origin vX.Y.Z
+   ```
+
+The workflow refuses a tag that does not match `Cargo.toml`. The release notes
+are that version's changelog section, with the download instructions and the
+zip's SHA-256 around it; edit them on GitHub afterwards if they need more.
+Started by hand from the Actions tab, the workflow builds the zip and the notes
+without publishing anything.
+
+`tools/package.ps1` does the packaging and can be run locally after
+`cargo build --release -p openacmi`; it writes to `dist/`. The updater depends
+on the zip's name (`OpenACMI-vX.Y.Z-windows-x64.zip`) and on its single top
+folder, so change those with care.
+
 ## Differences from the Godot version
 
 Added: lossless loading by default (frame decimation is now opt-in via

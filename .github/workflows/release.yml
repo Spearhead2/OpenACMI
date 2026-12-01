@@ -1,0 +1,81 @@
+# Publishes a release when a version tag is pushed:
+#
+#   git tag v1.2.3 origin/main
+#   git push origin v1.2.3
+#
+# The tag must match the version in Cargo.toml, and CHANGELOG.md must have a
+# section for it. The run tests, builds, packages (tools/package.ps1) and
+# creates the GitHub release with the zip and its notes.
+#
+# Started by hand from the Actions tab it does everything but publish: the
+# zip and the notes are kept on the run to look at.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag against Cargo.toml
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          if ("v$version" -ne $env:GITHUB_REF_NAME) {
+            throw "Tag $env:GITHUB_REF_NAME does not match version $version in Cargo.toml"
+          }
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      # No build cache: a release is built from nothing.
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Build
+        run: cargo build --release --locked -p openacmi
+
+      - name: Package
+        shell: pwsh
+        run: ./tools/package.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: |
+            dist/*.zip
+            dist/release-notes.md
+          if-no-files-found: error
+
+      - name: Publish
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = (Get-ChildItem dist/*.zip).FullName
+          gh release create $env:GITHUB_REF_NAME $zip `
+            --repo $env:GITHUB_REPOSITORY `
+            --verify-tag `
+            --title "OpenACMI $env:GITHUB_REF_NAME" `
+            --notes-file dist/release-notes.md
