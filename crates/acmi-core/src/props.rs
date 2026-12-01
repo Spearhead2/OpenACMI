@@ -82,6 +82,9 @@ known_props! {
     COALITION = "Coalition" => Text;
     COLOR = "Color" => Text;
     SHAPE = "Shape" => Text;
+    // Not in the specification: OpenACMI's own, for the air-defence system
+    // an object is told to be (or "None").
+    AIR_DEFENCE_SYSTEM = "AirDefenceSystem" => Text;
     DEBUG = "Debug" => Text;
     LABEL = "Label" => Text;
     FOCUSED_TARGET = "FocusedTarget" => Text;

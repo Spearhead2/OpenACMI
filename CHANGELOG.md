@@ -11,6 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v0.4.2] - 2026-12-01
+
+### Added
+- Edit Object can give a ground unit, ship or static object an air-defence system by hand: any system from the Air Defence Database, or none at all, whatever its name says. The choice is saved with the recording (as an `AirDefenceSystem` property)
+- The timeline shows when the primary object is within reach of another side's air defences: an amber band while it is within detection range and a taller red one while it is within engagement range and under the system's ceiling. "In Threat Envelope (Timeline)" in the View panel switches it. The Telemetry panel lists the systems it is in reach of right now, with the distance to each, in red when it is within engagement range
+- The timeline lights up the part of the recording the primary object is in the world for, and frames the secondary object's, when they are not there from start to end
+
+### Changed
+- The line between the primary and the secondary object is turquoise (a colour you chose yourself in Preferences is kept), and is drawn only while both objects are in the world
+- The timeline is taller, and its head is a hairline with a pointer, at the exact time
+- Estimated values in the Telemetry panel no longer carry a DERIVED tag: they are still amber and start with ≈
+
+---
+
 ## [v0.4.1] - 2026-12-01
 
 ### Changed
@@ -120,6 +134,7 @@ Initial source release. OpenACMI is now written in Rust, on wgpu and egui.
 
 ---
 
+[v0.4.2]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.4.2
 [v0.4.1]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.4.1
 [v0.4.0]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.4.0
 [v0.3.1]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.3.1

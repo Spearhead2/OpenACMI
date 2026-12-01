@@ -112,18 +112,21 @@ fn threat_rings(ui: &mut egui::Ui, threats: &mut crate::config::Threats, sites: 
         return;
     }
     ui.indent("threat_rings", |ui| {
-        egui::ComboBox::from_id_salt("threat_ranges").selected_text(threats.ranges.label()).width(150.0).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("threat_ranges").selected_text(threats.ranges.label()).width(175.0).show_ui(ui, |ui| {
             for ranges in ThreatRanges::ALL {
                 ui.selectable_value(&mut threats.ranges, ranges, ranges.label());
             }
         });
-        egui::ComboBox::from_id_salt("threat_style").selected_text(threats.style.label()).width(150.0).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("threat_style").selected_text(threats.style.label()).width(175.0).show_ui(ui, |ui| {
             for style in ThreatStyle::ALL {
                 ui.selectable_value(&mut threats.style, style, style.label());
             }
         });
         ui.checkbox(&mut threats.merge_detection, "Merge nearby sites")
             .on_hover_text("Where sites of one side stand together, draw one detection ring for them all, at the furthest range among them");
+        ui.checkbox(&mut threats.timeline, "In Threat Envelope (Timeline)").on_hover_text(
+            "Mark on the timeline when the primary object is within detection range (amber) and engagement range (red) of another side's air defences",
+        );
         // One switch per side that has a site, or had one switched off.
         let mut sides: Vec<String> = sites.iter().map(|site| site.coalition.clone()).chain(threats.hidden_coalitions.iter().cloned()).collect();
         sides.retain(|side| !side.is_empty());
