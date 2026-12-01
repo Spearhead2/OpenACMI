@@ -1,19 +1,20 @@
-"""Fills in the tables of docs/wiki/ACMI-file-format.md from the code.
+"""Fills in the generated tables of the wiki pages in docs/wiki.
 
-The property and type-tag tables of that page are generated, so that the
-page lists exactly what OpenACMI reads:
+Some tables are generated, so that the pages list exactly what OpenACMI
+reads and ships:
 
-    crates/acmi-core/src/props.rs   the properties, and the unit of each
-    crates/acmi-core/src/tags.rs    the type tags
+    ACMI-file-format.md       properties   crates/acmi-core/src/props.rs
+                              tags         crates/acmi-core/src/tags.rs
+    Air-Defence-Database.md   systems      assets/threats.toml
 
-Run it after changing either file:
+Run it after changing any of those files:
 
     python tools/build_wiki_tables.py
 
-With --check it changes nothing and fails if the page is out of date.
+With --check it changes nothing and fails if a page is out of date.
 
 The text between `<!-- generated:NAME -->` and `<!-- /generated:NAME -->`
-is replaced; everything else on the page is written by hand. The NOTES
+is replaced; everything else on a page is written by hand. The NOTES
 below are ours too: a property without one is listed with no note.
 """
 
@@ -22,7 +23,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PAGE = ROOT / "docs/wiki/ACMI-file-format.md"
+WIKI = ROOT / "docs/wiki"
 
 # How each kind of property is described: (section title, unit, about).
 KINDS = {
@@ -199,21 +200,55 @@ def tags() -> str:
     return "\n".join(out)
 
 
+def systems() -> str:
+    import tomllib
+
+    listed = tomllib.loads((ROOT / "assets/threats.toml").read_text(encoding="utf-8"))["system"]
+
+    def number(value) -> str:
+        return "" if value is None else f"{value:g}"
+
+    out = [
+        f"{len(listed)} systems. Ranges are in kilometres and the ceiling in metres; an empty cell means the system has no such figure.",
+        "",
+        "| System | Engagement | Detection | Minimum | Ceiling | Names matched |",
+        "|---|---|---|---|---|---|",
+    ]
+    for system in listed:
+        cells = [number(system.get(key)) for key in ("engagement_km", "detection_km", "min_engagement_km", "max_altitude_m")]
+        names = ", ".join(system["match"])
+        out.append(f"| {system['name']} | " + " | ".join(cells) + f" | {names} |")
+    return "\n".join(out)
+
+
+PAGES = {
+    "ACMI-file-format.md": {"properties": properties, "tags": tags},
+    "Air-Defence-Database.md": {"systems": systems},
+}
+
+
 def main() -> None:
-    page = PAGE.read_text(encoding="utf-8")
-    built = page
-    for name, text in (("properties", properties()), ("tags", tags())):
-        pattern = re.compile(rf"(<!-- generated:{name} -->\n).*?(<!-- /generated:{name} -->)", flags=re.S)
-        if not pattern.search(built):
-            sys.exit(f"{PAGE.name} has no generated:{name} section")
-        built = pattern.sub(lambda match: match.group(1) + text + "\n" + match.group(2), built)
-    if "--check" in sys.argv:
-        if built != page:
-            sys.exit(f"{PAGE.relative_to(ROOT)} is out of date: run python tools/build_wiki_tables.py")
-        print("up to date")
-    else:
-        PAGE.write_text(built, encoding="utf-8", newline="\n")
-        print(f"wrote {PAGE.relative_to(ROOT)}")
+    stale = []
+    for file, sections in PAGES.items():
+        path = WIKI / file
+        page = path.read_text(encoding="utf-8")
+        built = page
+        for name, build in sections.items():
+            text = build()
+            pattern = re.compile(rf"(<!-- generated:{name} -->\n).*?(<!-- /generated:{name} -->)", flags=re.S)
+            if not pattern.search(built):
+                sys.exit(f"{file} has no generated:{name} section")
+            built = pattern.sub(lambda match: match.group(1) + text + "\n" + match.group(2), built)
+        if built == page:
+            continue
+        if "--check" in sys.argv:
+            stale.append(file)
+        else:
+            path.write_text(built, encoding="utf-8", newline="\n")
+            print(f"wrote docs/wiki/{file}")
+    if stale:
+        sys.exit(f"out of date: {', '.join(stale)}. Run python tools/build_wiki_tables.py")
+    print("up to date")
 
 
 if __name__ == "__main__":

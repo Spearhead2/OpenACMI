@@ -8,8 +8,6 @@ OpenACMI is a free, open-source viewer for ACMI flight recordings: replay flight
 - **Latest release:** [download](https://github.com/Spearhead2/OpenACMI/releases/latest), and [what changed](https://github.com/Spearhead2/OpenACMI/blob/main/CHANGELOG.md).
 - **The file format:** [ACMI file format](ACMI-file-format) and [OpenACMI extensions](OpenACMI-extensions).
 
-> This wiki is being written. Pages marked "not written yet" list what they will cover.
-
 ## Pages
 
 ### Getting started

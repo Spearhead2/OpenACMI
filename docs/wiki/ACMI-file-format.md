@@ -43,7 +43,7 @@ e1,T=0.64|0.39|6365,Type=Weapon+Missile,Name=AIM-120C,Color=Blue
 | Compression | A file may be a zip archive holding one ACMI text file, usually named `.zip.acmi`. OpenACMI recognises an archive by its content, not its name |
 | Versions | Any 2.x (`FileVersion` from 2.0 up to, not including, 3.0). Other versions are refused |
 
-OpenACMI saves plain-text ACMI 2.2.
+OpenACMI saves ACMI 2.2, as plain text or as a zip archive.
 
 ## Header
 

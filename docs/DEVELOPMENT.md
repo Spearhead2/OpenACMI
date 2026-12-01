@@ -283,8 +283,10 @@ wiki itself is overwritten.
   page by that name without `.md`: `[Threat rings](Threat-rings)`.
 - `_Sidebar.md` and `_Footer.md` are shown on every page. A new page needs a
   line in the sidebar and in `Home.md`.
-- The property and type-tag tables of `ACMI-file-format.md` are generated from
-  `acmi-core`. After changing `props.rs` or `tags.rs`, run
+- Some tables are generated: the properties and type tags on
+  `ACMI-file-format.md` from `acmi-core`, and the systems on
+  `Air-Defence-Database.md` from `assets/threats.toml`. After changing
+  `props.rs`, `tags.rs` or `threats.toml`, run
   `python tools/build_wiki_tables.py`; the workflow refuses to publish a page
   that is out of date. A property OpenACMI adds to the format also gets a
   section in `OpenACMI-extensions.md`.
