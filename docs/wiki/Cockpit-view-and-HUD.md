@@ -23,6 +23,8 @@ The wheel alone does nothing in the cockpit, so that a stray scroll does not mov
 
 For an airplane or a helicopter the display imitates a fighter's HUD:
 
+![Aircraft HUD](../aircraft-hud.png)
+
 | Symbol | Shows |
 |---|---|
 | Pitch ladder | Pitch and roll against the real horizon |
@@ -40,13 +42,15 @@ A value OpenACMI had to estimate starts with **≈**, as in the [Telemetry panel
 
 A missile, bomb or rocket gets a simpler display, as a seeker's view:
 
+![Aircraft HUD](../weapon-hud2.png)
+
 | Symbol | Shows |
 |---|---|
 | Reticle | A large circle about the nose with an open crosshair |
 | Flight path marker | Where the weapon is going |
 | Left | Mach in the box, airspeed beneath it |
 | Right | Altitude |
-| Target box | The secondary object |
+| Target box | The secondary object (if selected) |
 
 Select the weapon as primary and its target as secondary to ride it to impact.
 
