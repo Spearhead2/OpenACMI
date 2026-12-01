@@ -1,0 +1,68 @@
+# Checks every pull request and every change to main: lints, tests, and a
+# release build packaged the way a release is, kept as a download on the run.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  check:
+    name: Lint, test and build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        # The version in rust-toolchain.toml.
+        run: rustup toolchain install --no-self-update
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ci-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: ci-${{ runner.os }}-
+
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Build
+        run: cargo build --release --locked -p openacmi
+
+      # A change to the packaging is caught here, not on release day. Only a
+      # released version has a changelog section, so the notes may be missing.
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          if (Select-String -Path CHANGELOG.md -SimpleMatch "## [v$version]" -Quiet) {
+            ./tools/package.ps1
+          } else {
+            Write-Host "No changelog section for v$version yet: not packaged."
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenACMI-windows-x64
+          path: dist/*.zip
+          if-no-files-found: ignore
+          retention-days: 14
