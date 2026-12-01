@@ -5,7 +5,7 @@
 
 > A community-built alternative to Tacview - replay your flights, analyse engagements, and monitor live telemetry from any simulator or data source that speaks the ACMI 2.x protocol.
 
-<img src="docs/screenshot.png" width="850" alt="OpenACMI following an F-16 over Nevada, with telemetry, graphs and a comparison against a second aircraft">
+<img src="docs/screenshot.png" width="850" alt="OpenACMI following an F-16 over a coastline, with the telemetry panel, graphs of altitude, ground speed and G, and the view options">
 
 ---
 

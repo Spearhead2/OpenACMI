@@ -2,7 +2,7 @@
 
 OpenACMI is a free, open-source viewer for ACMI flight recordings: replay flights from DCS World, Falcon BMS and other simulators on a 3D globe, analyse engagements, and watch live telemetry.
 
-![OpenACMI](https://raw.githubusercontent.com/Spearhead2/OpenACMI/main/docs/screenshot.png)
+![OpenACMI following an F-16, with the telemetry panel, graphs and view options](https://raw.githubusercontent.com/Spearhead2/OpenACMI/main/docs/screenshot.png)
 
 - **New here?** [Installation](Installation), then [Quick start](Quick-start).
 - **Latest release:** [download](https://github.com/Spearhead2/OpenACMI/releases/latest), and [what changed](https://github.com/Spearhead2/OpenACMI/blob/main/CHANGELOG.md).
