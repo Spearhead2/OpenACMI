@@ -54,7 +54,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     // ── Overlays ─────────────────────────────────────────────────────────────
     let to_screen = |world| app.camera.project(world, size).map(|p| rect.min + egui::vec2(p.x, p.y));
     let pointer = response.hover_pos();
-    let hovered = pointer.and_then(|pointer| pick(app, pointer, &to_screen));
+    let hovered = pointer.and_then(|pointer| pick(app, pointer, &to_screen)).or(app.forced_hover);
+    app.ui.hovered = hovered;
 
     app.ui.labels.refresh(&app.session);
     if app.settings.objects.show_labels {
@@ -63,7 +64,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     for (handle, color) in [
         (app.session.secondary, egui::Color32::from_rgb(255, 204, 51)),
         (app.session.primary, egui::Color32::WHITE),
-        (hovered, egui::Color32::from_white_alpha(140)),
+        (hovered, egui::Color32::from_white_alpha(220)),
     ] {
         let position = handle.and_then(|h| app.scene.visible.iter().find(|v| v.handle == h)).and_then(|v| to_screen(v.position));
         if let Some(position) = position {

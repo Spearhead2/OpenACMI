@@ -22,6 +22,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ui.checkbox(&mut panels.track_selection, "Primary / Secondary Track Selection");
             ui.checkbox(&mut panels.render_info, "Render Information");
         });
+        ui.menu_button("Data", |ui| {
+            if ui.button("Air Defence Database…").on_hover_text("The SAMs, guns and radars threat rings are drawn for, and their ranges").clicked() {
+                app.ui.threat_editor.open = true;
+                ui.close();
+            }
+        });
         ui.menu_button("About", |ui| {
             if ui.button("About OpenACMI…").clicked() {
                 app.ui.about_open = true;

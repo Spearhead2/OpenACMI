@@ -31,6 +31,15 @@ pub struct App {
     pub(crate) palette: Palette,
     pub(crate) meshes: MeshLibrary,
     assets: PathBuf,
+    /// Air-defence systems and their ranges.
+    pub(crate) threats: crate::threats::Database,
+    /// Cross-section of a threat ring's wall, from the bundled model.
+    threat_profile: crate::threats::Profile,
+    /// The sites the rings were last built for, and what they depended on.
+    pub(crate) threat_sites: Vec<crate::threats::Site>,
+    threat_key: Option<u64>,
+    /// `--hover`: an object treated as under the pointer.
+    pub(crate) forced_hover: Option<ObjectHandle>,
     /// Checks for and installs new releases.
     pub(crate) updater: crate::update::Updater,
     /// Folder the user's own models and colours were read from.
@@ -82,6 +91,14 @@ impl App {
         log::info!("assets: {}, user data: {}", assets.display(), user_data.display());
 
         let (palette, meshes, user_models) = load_content(&assets, &user_data);
+        // The user's own systems: beside the settings, or with their models.
+        let own = [settings_path.as_deref().and_then(Path::parent).map(|folder| folder.join("threats.toml")), Some(user_data.join("threats.toml"))];
+        let own: Vec<&Path> = own.iter().flatten().map(PathBuf::as_path).collect();
+        let threats = crate::threats::Database::load(&assets.join("threats.toml"), &own);
+        let threat_profile = acmi_render::mesh::load_model(&assets.join("meshes").join("Core.ThreatRing.obj"))
+            .ok()
+            .and_then(|mesh| crate::threats::Profile::from_mesh(&mesh))
+            .unwrap_or_default();
 
         let render_state = cc.wgpu_render_state.clone();
         let mut earth_image = None;
@@ -122,6 +139,11 @@ impl App {
             palette,
             meshes,
             assets,
+            threats,
+            threat_profile,
+            threat_sites: Vec::new(),
+            threat_key: None,
+            forced_hover: None,
             updater,
             user_data,
             user_models,
@@ -146,6 +168,7 @@ impl App {
             update_check_pending: true,
         };
         app.ui.preferences_open = app.args.preferences;
+        app.ui.threat_editor.open = app.args.threat_database;
         ui::preferences::EXPAND_ALL.store(app.args.preferences, Ordering::Relaxed);
         if let Some(path) = app.args.file.clone() {
             app.load_file(path);
@@ -345,6 +368,9 @@ impl App {
         if let Some(time) = self.args.seek.take() {
             self.session.timeline.seek(time, self.session.recording.time_range());
         }
+        if let Some(id) = self.args.hover.take() {
+            self.forced_hover = self.session.recording.find(id);
+        }
         if let Some(id) = self.args.track.take() {
             let handle = self.session.recording.find(id);
             self.select_primary(handle);
@@ -392,6 +418,7 @@ impl App {
 
     /// Renders the 3D view at `size` (in points) and returns the texture to show.
     pub(crate) fn render_scene(&mut self, size: egui::Vec2, pixels_per_point: f32) -> Option<egui::TextureId> {
+        let threat_rings = self.update_threat_rings();
         let state = self.render_state.as_ref()?;
         let renderer = self.renderer.as_mut()?;
         let (device, queue) = (&state.device, &state.queue);
@@ -454,8 +481,12 @@ impl App {
             settings: &self.settings,
             meshes: &self.meshes,
             hidden,
+            highlighted: self.ui.hovered,
         };
         self.scene.update(&inputs, renderer, device, queue);
+        if let Some(rings) = &threat_rings {
+            renderer.set_ground_markings(device, queue, &rings.lines, &rings.bands, &rings.walls);
+        }
 
         // Line between the primary and secondary objects.
         let mut overlay = Vec::new();
@@ -499,6 +530,61 @@ impl App {
             },
         );
         self.scene_texture
+    }
+
+    /// Where the user's own air-defence systems are saved: beside the settings.
+    pub(crate) fn threats_path(&self) -> Option<PathBuf> {
+        Some(self.settings_path.as_deref()?.parent()?.join("threats.toml"))
+    }
+
+    /// Writes the user's own air-defence systems to their file.
+    pub(crate) fn save_threats(&mut self) {
+        let Some(path) = self.threats_path() else { return };
+        let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, self.threats.own_file()));
+        if let Err(err) = written {
+            self.ui.error = Some(format!("Cannot save your air-defence systems to {}: {err}", path.display()));
+        }
+    }
+
+    /// The threat rings, when the sites, the settings or the terrain under
+    /// them changed since they were last built.
+    fn update_threat_rings(&mut self) -> Option<crate::threats::Geometry> {
+        use std::hash::{Hash, Hasher};
+        let time = self.session.timeline.time;
+        let settings = &self.settings.threats;
+        let sites = if settings.show {
+            crate::threats::sites(&self.threats, &self.session.recording, &self.palette, time)
+        } else {
+            Vec::new()
+        };
+        let selected: Vec<usize> = [self.session.primary, self.session.secondary].into_iter().flatten().map(|handle| handle.index()).collect();
+        // Terrain arrives in pieces; rings settle on it as it does.
+        let terrain = self.renderer.as_ref().and_then(|renderer| renderer.terrain_stats()).map(|stats| stats.loaded);
+
+        let mut hasher = rustc_hash::FxHasher::default();
+        for site in &sites {
+            (&site.system, &site.coalition, site.latitude.to_bits(), site.longitude.to_bits()).hash(&mut hasher);
+            (site.engagement_m.map(f64::to_bits), site.detection_m.map(f64::to_bits), site.color).hash(&mut hasher);
+        }
+        (settings.ranges as u8, settings.style as u8, &settings.hidden_coalitions, settings.selected_only, settings.opacity.to_bits()).hash(&mut hasher);
+        settings.merge_detection.hash(&mut hasher);
+        (settings.selected_only.then_some(&selected), terrain, self.settings.terrain.enabled, self.threats.revision()).hash(&mut hasher);
+        // Only a pointer over a site's own objects changes the rings.
+        let highlighted = self.ui.hovered.map(|handle| handle.index()).filter(|object| sites.iter().any(|site| site.members.contains(object)));
+        highlighted.hash(&mut hasher);
+        let key = hasher.finish();
+        self.threat_sites = sites;
+        if self.threat_key == Some(key) {
+            return None;
+        }
+        self.threat_key = Some(key);
+        log::debug!("threat rings: {} sites", self.threat_sites.len());
+        for site in &self.threat_sites {
+            log::debug!("  {} ({}) at {:.3}, {:.3}: engagement {:?} m, detection {:?} m, {} objects", site.system, site.coalition, site.latitude, site.longitude, site.engagement_m, site.detection_m, site.members.len());
+        }
+
+        let ground = |latitude: f64, longitude: f64| self.terrain_height(latitude, longitude);
+        Some(crate::threats::geometry(&self.threat_sites, settings, &selected, highlighted, &self.threat_profile, &ground))
     }
 
     // ── Frame ────────────────────────────────────────────────────────────────

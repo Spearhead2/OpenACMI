@@ -17,6 +17,7 @@ mod quantity;
 mod scene;
 mod session;
 mod sun;
+mod threats;
 mod timeline;
 mod ui;
 mod update;
@@ -48,6 +49,10 @@ pub struct Args {
     pub secondary: Option<u64>,
     /// Development aid: check for updates as if this were another version.
     pub pretend_version: Option<update::Version>,
+    /// Development aid: object id (hex) to treat as under the pointer.
+    pub hover: Option<u64>,
+    /// Development aid: start with the Air Defence Database window open.
+    pub threat_database: bool,
     /// Development aid: install an update as soon as one is found.
     pub update_now: bool,
 }
@@ -64,6 +69,8 @@ impl Args {
                 "--cockpit" => args.cockpit = true,
                 "--pretend-version" => args.pretend_version = raw.next().and_then(|v| update::Version::parse(&v)),
                 "--update-now" => args.update_now = true,
+                "--threat-database" => args.threat_database = true,
+                "--hover" => args.hover = raw.next().and_then(|v| u64::from_str_radix(&v, 16).ok()),
                 "--look" => {
                     let numbers: Vec<f64> = raw.next().unwrap_or_default().split(',').filter_map(|v| v.parse().ok()).collect();
                     if let [yaw, pitch, scale] = numbers[..] {

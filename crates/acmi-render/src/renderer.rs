@@ -193,6 +193,8 @@ struct Pipelines {
     trails: wgpu::RenderPipeline,
     ribbons: wgpu::RenderPipeline,
     overlay: wgpu::RenderPipeline,
+    ground_fill: wgpu::RenderPipeline,
+    shells: wgpu::RenderPipeline,
     models: wgpu::RenderPipeline,
 }
 
@@ -214,6 +216,9 @@ pub struct Renderer {
     stars: Option<(wgpu::Buffer, u32)>,
     trails: DynamicBuffer,
     ribbons: DynamicBuffer,
+    ground_lines: DynamicBuffer,
+    ground_fill: DynamicBuffer,
+    shells: DynamicBuffer,
     overlay: DynamicBuffer,
     instances: DynamicBuffer,
     meshes: Vec<GpuMesh>,
@@ -461,6 +466,31 @@ impl Renderer {
                 depth: Depth::TestOnly,
                 blend: Some(wgpu::BlendState::ALPHA_BLENDING),
             }),
+            // Coloured triangles lying on the ground: like the surface lines,
+            // without a depth test and hidden beyond the horizon.
+            ground_fill: build(PipelineSpec {
+                label: "ground fill",
+                layout: &plain_layout,
+                shader: &line_shader,
+                entry_points: ("vs_surface_line", "fs_line"),
+                buffers: &line_buffers,
+                topology: triangles,
+                cull: None,
+                depth: Depth::Ignore,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+            }),
+            // Coloured see-through triangles standing in the world.
+            shells: build(PipelineSpec {
+                label: "shells",
+                layout: &plain_layout,
+                shader: &line_shader,
+                entry_points: ("vs_line", "fs_line"),
+                buffers: &line_buffers,
+                topology: triangles,
+                cull: None,
+                depth: Depth::TestOnly,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+            }),
             overlay: build(PipelineSpec {
                 label: "overlay lines",
                 layout: &plain_layout,
@@ -518,6 +548,9 @@ impl Renderer {
             stars: None,
             trails: DynamicBuffer::new("trails"),
             ribbons: DynamicBuffer::new("ribbon trails"),
+            ground_lines: DynamicBuffer::new("ground lines"),
+            ground_fill: DynamicBuffer::new("ground fill"),
+            shells: DynamicBuffer::new("shells"),
             overlay: DynamicBuffer::new("overlay lines"),
             instances: DynamicBuffer::new("model instances"),
             meshes: Vec::new(),
@@ -595,6 +628,16 @@ impl Renderer {
     }
 
     /// Largest Earth map width this device can hold.
+    /// Sets markings drawn on and over the ground, such as threat rings:
+    /// line segments and triangles lying on the surface (drawn over the
+    /// terrain, hidden beyond the horizon), and see-through triangles
+    /// standing in the world (hidden by terrain in front of them).
+    pub fn set_ground_markings(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, lines: &[LineVertex], fill: &[LineVertex], shells: &[LineVertex]) {
+        self.ground_lines.upload(device, queue, lines);
+        self.ground_fill.upload(device, queue, fill);
+        self.shells.upload(device, queue, shells);
+    }
+
     /// Sets the stars of the night sky (see [`crate::stars::parse_catalogue`]).
     pub fn set_stars(&mut self, device: &wgpu::Device, stars: &[Star]) {
         let instances: Vec<StarInstance> = stars.iter().map(StarInstance::from).collect();
@@ -804,6 +847,17 @@ impl Renderer {
                 pass.draw(self.border_range.clone(), 0..1);
             }
 
+            if let Some(fill) = self.ground_fill.filled() {
+                pass.set_pipeline(&self.pipelines.ground_fill);
+                pass.set_vertex_buffer(0, fill.slice(..));
+                pass.draw(0..self.ground_fill.len, 0..1);
+            }
+            if let Some(lines) = self.ground_lines.filled() {
+                pass.set_pipeline(&self.pipelines.surface_lines);
+                pass.set_vertex_buffer(0, lines.slice(..));
+                pass.draw(0..self.ground_lines.len, 0..1);
+            }
+
             if let Some(instances) = self.instances.filled() {
                 pass.set_pipeline(&self.pipelines.models);
                 pass.set_vertex_buffer(1, instances.slice(..));
@@ -823,6 +877,13 @@ impl Renderer {
                 pass.set_pipeline(&self.pipelines.trails);
                 pass.set_vertex_buffer(0, trails.slice(..));
                 pass.draw(0..self.trails.len, 0..1);
+            }
+
+            // After everything solid, which shows through them.
+            if let Some(shells) = self.shells.filled() {
+                pass.set_pipeline(&self.pipelines.shells);
+                pass.set_vertex_buffer(0, shells.slice(..));
+                pass.draw(0..self.shells.len, 0..1);
             }
 
             if let Some(overlay) = self.overlay.filled() {

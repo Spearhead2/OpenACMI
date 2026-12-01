@@ -33,6 +33,8 @@ pub struct SceneInputs<'a> {
     pub meshes: &'a MeshLibrary,
     /// Object whose model is not drawn (the one the cockpit camera sits in).
     pub hidden: Option<ObjectHandle>,
+    /// Object under the pointer, drawn brighter and a little larger.
+    pub highlighted: Option<ObjectHandle>,
 }
 
 /// Everything the trail geometry depends on; trails are rebuilt only when it changes.
@@ -151,13 +153,16 @@ impl Scene {
             let meters_per_pixel = inputs.camera.meters_per_pixel(distance, inputs.viewport_height);
             let scale = scaling.factor(renderer.mesh_radius(mesh) as f64, min_radius_px as f64, distance, meters_per_pixel);
 
-            self.instances.push(ModelInstance {
-                mesh,
-                position,
-                rotation: rotation.as_quat(),
-                scale: scale as f32,
-                color: inputs.palette.for_object(object).display.rgba_f32(),
-            });
+            let mut color = inputs.palette.for_object(object).display.rgba_f32();
+            let mut scale = scale as f32;
+            if inputs.highlighted == Some(handle) {
+                // Half-way to white, and a little larger.
+                for channel in &mut color[..3] {
+                    *channel += (1.0 - *channel) * 0.5;
+                }
+                scale *= 1.15;
+            }
+            self.instances.push(ModelInstance { mesh, position, rotation: rotation.as_quat(), scale, color });
         }
     }
 

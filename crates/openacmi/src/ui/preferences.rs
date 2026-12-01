@@ -38,6 +38,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
                 camera(ui, settings);
                 hud(ui, settings);
+                threats(ui, settings);
                 objects(ui, settings);
                 scaling(ui, settings);
                 trails(ui, settings);
@@ -239,6 +240,39 @@ fn hud(ui: &mut egui::Ui, settings: &mut Settings) {
     });
     if do_reset {
         *hud = Default::default();
+    }
+}
+
+fn threats(ui: &mut egui::Ui, settings: &mut Settings) {
+    use crate::config::{ThreatRanges, ThreatStyle};
+    let threats = &mut settings.threats;
+    let mut do_reset = false;
+    section(ui, "Threat rings", false, || do_reset = true, |ui| {
+        row(ui, "Show", "Rings around air-defence sites the recording names. Ranges are approximate: see assets/threats.toml", |ui| {
+            ui.checkbox(&mut threats.show, "");
+        });
+        row(ui, "Ranges", "The engagement range (how far it shoots), the detection range (how far it sees), or both", |ui| {
+            for ranges in ThreatRanges::ALL {
+                ui.selectable_value(&mut threats.ranges, ranges, ranges.label());
+            }
+        });
+        row(ui, "Drawn as", "The threat ring model scaled to the range, a circle laid on the terrain, or both", |ui| {
+            for style in ThreatStyle::ALL {
+                ui.selectable_value(&mut threats.style, style, style.label());
+            }
+        });
+        row(ui, "Merge nearby sites", "Where sites of one side stand together, draw one detection ring for them all, at the furthest range among them", |ui| {
+            ui.checkbox(&mut threats.merge_detection, "");
+        });
+        row(ui, "Opacity", "How solid the rings are", |ui| {
+            ui.add(egui::Slider::new(&mut threats.opacity, 0.1..=1.0));
+        });
+        row(ui, "Selected objects only", "Draw rings only for the sites of the primary and secondary objects", |ui| {
+            ui.checkbox(&mut threats.selected_only, "");
+        });
+    });
+    if do_reset {
+        *threats = Default::default();
     }
 }
 

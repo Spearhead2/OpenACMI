@@ -42,6 +42,23 @@ pub(super) fn telemetry(ui: &mut egui::Ui, app: &App, handle: Option<ObjectHandl
         let generic = model.as_ref().is_some_and(|name| name.to_ascii_lowercase().starts_with("core."));
         rows.optional("3D model", model.map(|name| if generic { format!("{name} (generic)") } else { name }));
 
+        if let Some(reach) = crate::threats::reach_of(&app.threats, object, time) {
+            let (length, unit) = match app.settings.general.units {
+                crate::config::Units::Aviation => (1.0 / acmi_core::geo::METERS_PER_NM, "nm"),
+                crate::config::Units::Metric => (0.001, "km"),
+            };
+            let range = |metres: f64| format!("{:.1} {unit}", metres * length);
+            rows.section("Air defence");
+            rows.text("System", reach.system.clone());
+            rows.optional("Engagement range", reach.engagement_m.map(|metres| format!("{}{}", range(metres), if reach.recorded { " (recorded)" } else { "" })));
+            rows.optional("Detection range", reach.detection_m.map(range));
+            let (altitude, altitude_unit) = crate::quantity::Dimension::Altitude.display(app.settings.general.units);
+            rows.optional("Ceiling", reach.ceiling_m.map(|metres| format!("{:.0} {altitude_unit}", metres * altitude)));
+            if !reach.recorded {
+                rows.note("Ranges are approximate figures for this kind of system, not this recording's.");
+            }
+        }
+
         if !object.is_active_at(time) {
             rows.section("Not in the world at this time");
             rows.finish();
