@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [v0.4.0] - 2026-11-30
+
 ### Added
 - Threat rings around air-defence sites: how far each can shoot (engagement range) and see (detection range), from a list of 50 SAMs, guns and radars in `assets/threats.toml` matched to objects by name. Choose either range or both, and draw them with the threat ring model (a wall that fades out at its top and bottom, scaled evenly to the range), as a circle laid on the terrain, or both. Switch them per side in the View panel; opacity and "selected objects only" are in Preferences. The ranges are approximate public figures
 - A **Data** menu with the Air Defence Database: a window to look through the systems, change their ranges and names to match, and add your own. Changes apply at once and are saved to a `threats.toml` beside the settings file; the shipped list is never altered, and a changed entry can be reset
@@ -105,6 +109,7 @@ Initial source release. OpenACMI is now written in Rust, on wgpu and egui.
 
 ---
 
+[v0.4.0]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.4.0
 [v0.3.1]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.3.1
 [v0.3.0]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.3.0
 [v0.2.2]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.2.2
