@@ -12,6 +12,8 @@ mod camera_controller;
 mod config;
 mod export;
 mod file_association;
+mod locks;
+mod mission;
 mod palette;
 mod quantity;
 mod scene;
@@ -53,6 +55,13 @@ pub struct Args {
     pub hover: Option<u64>,
     /// Development aid: start with the Air Defence Database window open.
     pub threat_database: bool,
+    /// Development aid: a Falcon BMS callsign.ini to draw the steerpoints
+    /// of, and the name of the theatre it was flown in. Without a theatre,
+    /// the file is asked about as if it had been dropped on the window.
+    pub dtc: Option<PathBuf>,
+    pub theater: Option<String>,
+    /// Development aid: start in the light, dark or system theme.
+    pub theme: Option<config::Theme>,
     /// Development aid: install an update as soon as one is found.
     pub update_now: bool,
 }
@@ -69,6 +78,9 @@ impl Args {
                 "--cockpit" => args.cockpit = true,
                 "--pretend-version" => args.pretend_version = raw.next().and_then(|v| update::Version::parse(&v)),
                 "--update-now" => args.update_now = true,
+                "--theme" => args.theme = raw.next().and_then(|v| config::Theme::ALL.into_iter().find(|theme| theme.label().eq_ignore_ascii_case(&v))),
+                "--dtc" => args.dtc = raw.next().map(PathBuf::from),
+                "--theater" => args.theater = raw.next(),
                 "--threat-database" => args.threat_database = true,
                 "--hover" => args.hover = raw.next().and_then(|v| u64::from_str_radix(&v, 16).ok()),
                 "--look" => {

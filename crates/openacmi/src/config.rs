@@ -89,6 +89,37 @@ pub enum Units {
     Metric,
 }
 
+/// Whether the interface is drawn light or dark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    Light,
+    Dark,
+    /// Whichever the operating system is set to.
+    #[default]
+    System,
+}
+
+impl Theme {
+    pub const ALL: [Theme; 3] = [Theme::Light, Theme::Dark, Theme::System];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Theme::Light => "Light",
+            Theme::Dark => "Dark",
+            Theme::System => "System",
+        }
+    }
+
+    pub fn preference(self) -> egui::ThemePreference {
+        match self {
+            Theme::Light => egui::ThemePreference::Light,
+            Theme::Dark => egui::ThemePreference::Dark,
+            Theme::System => egui::ThemePreference::System,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Settings {
@@ -114,6 +145,7 @@ pub struct Settings {
 #[serde(default)]
 pub struct General {
     pub units: Units,
+    pub theme: Theme,
     /// Folder with user content: `meshesobj/*.obj` models and
     /// `acmi_colors.json`. Empty means `data` next to the executable.
     pub user_data_dir: String,
@@ -128,6 +160,7 @@ impl Default for General {
     fn default() -> Self {
         Self {
             units: Units::Aviation,
+            theme: Theme::System,
             user_data_dir: String::new(),
             background: Rgba::rgb(4, 5, 10),
             antialiasing: true,
@@ -416,6 +449,8 @@ pub struct Objects {
     pub min_pixel_radius: f32,
     pub scaling: Scaling,
     pub show_labels: bool,
+    /// Draw a flowing dashed line from an object to the target it has locked.
+    pub show_locks: bool,
     /// Labels are drawn for at most this many objects, nearest first.
     pub max_labels: usize,
     pub relation_line_color: Rgba,
@@ -429,6 +464,7 @@ impl Default for Objects {
             min_pixel_radius: 14.0,
             scaling: Scaling::default(),
             show_labels: true,
+            show_locks: true,
             max_labels: 250,
             relation_line_color: RELATION_LINE_TURQUOISE,
             visible_categories: [true; acmi_core::Category::COUNT],

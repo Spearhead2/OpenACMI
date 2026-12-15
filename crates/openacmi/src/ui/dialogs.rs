@@ -10,6 +10,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     super::update_toast::about_window(app, ctx);
     super::threat_editor::show(app, ctx);
     super::edit_object::show(app, ctx);
+    super::import::show(app, ctx);
     error(app, ctx);
 }
 

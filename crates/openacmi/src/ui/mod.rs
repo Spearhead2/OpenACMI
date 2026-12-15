@@ -7,6 +7,7 @@ pub mod edit_object;
 pub mod format;
 pub mod graph;
 pub mod hud;
+pub mod import;
 pub mod menu;
 pub mod panels;
 pub mod preferences;
@@ -43,6 +44,8 @@ pub struct UiState {
     pub association: Option<crate::file_association::Association>,
     /// Size of the tile cache, measured when Preferences shows it.
     pub tile_cache: tile_cache::TileCache,
+    /// A dropped file the user is being asked about.
+    pub import: Option<import::ImportPrompt>,
     /// The object being edited in the Edit Object window, if it is open.
     pub edit_object: Option<edit_object::EditObject>,
     /// The right button was held while the wheel zoomed, so releasing it

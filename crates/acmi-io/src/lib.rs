@@ -2,6 +2,7 @@
 //! real-time telemetry. Everything here is UI-agnostic; long operations run
 //! on worker threads and report back through channels and atomics.
 
+pub mod falcon;
 pub mod load;
 pub mod rtt;
 pub mod save;

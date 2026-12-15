@@ -17,6 +17,7 @@ use eframe::egui_wgpu;
 use glam::DVec3;
 
 use crate::camera_controller::{CameraController, CameraMode, TrackTarget};
+use crate::mission::Mission;
 use crate::config::Settings;
 use crate::palette::Palette;
 use crate::scene::{Scene, SceneInputs};
@@ -58,6 +59,10 @@ pub struct App {
     pub(crate) camera: Camera,
     pub(crate) controller: CameraController,
 
+    /// Steerpoints and lines from a pilot's file, drawn over the world.
+    pub(crate) mission: Option<Mission>,
+    /// A target lock is on screen, so the view keeps moving while paused.
+    pub(crate) locks_shown: bool,
     pub(crate) load_job: Option<LoadJob>,
     pub(crate) rtt: Option<RttClient>,
     earth_image: Option<Receiver<image::ImageResult<EarthImage>>>,
@@ -103,6 +108,11 @@ impl App {
             .and_then(|mesh| crate::threats::Profile::from_mesh(&mesh))
             .unwrap_or_default();
 
+        let mut settings = settings;
+        if let Some(theme) = args.theme {
+            settings.general.theme = theme;
+        }
+        cc.egui_ctx.set_theme(settings.general.theme.preference());
         let render_state = cc.wgpu_render_state.clone();
         let mut earth_image = None;
         let renderer = render_state.as_ref().map(|state| {
@@ -156,6 +166,8 @@ impl App {
             scene_texture: None,
             scene: Scene::default(),
             camera: Camera::default(),
+            mission: None,
+            locks_shown: false,
             load_job: None,
             rtt: None,
             earth_image,
@@ -177,6 +189,14 @@ impl App {
         if let Some(path) = app.args.file.clone() {
             app.load_file(path);
         }
+        if let Some(path) = app.args.dtc.take() {
+            let prompt = ui::import::ImportPrompt::new(path, (0.0, 0.0));
+            match app.args.theater.take() {
+                Some(name) => prompt.with_theater(&name).load(&mut app),
+                // Without a theatre, the question is left on screen.
+                None => app.ui.import = Some(prompt),
+            }
+        }
         app
     }
 
@@ -188,6 +208,73 @@ impl App {
         let path = std::path::absolute(&path).unwrap_or(path);
         let options = LoadOptions { keep_every_nth: self.settings.loading.keep_every_nth_frame.max(1) };
         self.load_job = Some(LoadJob::spawn(path, options));
+    }
+
+    /// Opens a file dropped on the window. A recording loads at once; for
+    /// anything else the user is asked what it is.
+    pub(crate) fn open_dropped(&mut self, path: PathBuf) {
+        let name = path.file_name().map(|name| name.to_string_lossy().to_lowercase()).unwrap_or_default();
+        if [".acmi", ".zip", ".txt"].iter().any(|ending| name.ends_with(ending)) {
+            self.load_file(path);
+        } else {
+            self.ask_about(path);
+        }
+    }
+
+    fn ask_about(&mut self, path: PathBuf) {
+        let (latitude, longitude, _) = geo::world_to_geo(self.camera.eye);
+        self.ui.import = Some(ui::import::ImportPrompt::new(path, (latitude, longitude)));
+    }
+
+    pub(crate) fn import_mission_dialog(&mut self) {
+        let picked = rfd::FileDialog::new()
+            .set_title("Falcon BMS callsign.ini")
+            .add_filter("Falcon BMS pilot files", &["ini"])
+            .add_filter("All files", &["*"])
+            .pick_file();
+        if let Some(path) = picked {
+            self.ask_about(path);
+        }
+    }
+
+    /// Draws the steerpoints, lines and preplanned threats of a Falcon BMS
+    /// `callsign.ini`, in place of any loaded before.
+    pub(crate) fn load_mission(&mut self, path: &Path, text: &str, theater: &acmi_io::falcon::Theater) {
+        let dtc = acmi_io::falcon::parse_dtc(text);
+        if dtc.is_empty() {
+            self.ui.error = Some(format!("{} has no steerpoints, lines or preplanned threats set.", path.display()));
+            return;
+        }
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let mission = Mission::from_dtc(&dtc, theater, name);
+        log::info!("mission data from {}: {} marks in {}", path.display(), mission.marks.len(), mission.theater);
+        // With nothing else to look at, look at it.
+        if let (true, Some((latitude, longitude))) = (self.session.recording.is_empty() && self.load_job.is_none(), mission.centre()) {
+            self.controller.focus_on(latitude, longitude, 400_000.0);
+        }
+        self.mission = Some(mission);
+        self.settled_frames = 0;
+    }
+
+    /// Stands the mission's marks and lines on the ground as it is now.
+    /// Terrain keeps arriving, so this is done again every so often.
+    fn refresh_mission(&mut self) {
+        const EVERY_FRAMES: u64 = 20;
+        let due = self.mission.as_ref().is_some_and(|mission| mission.visible && (mission.mark_positions.is_empty() || self.frame_count.is_multiple_of(EVERY_FRAMES)));
+        if !due {
+            return;
+        }
+        if let Some(mut mission) = self.mission.take() {
+            mission.rebuild(&|latitude, longitude| self.terrain_height(latitude, longitude));
+            self.mission = Some(mission);
+        }
+    }
+
+    /// Switches the interface between light, dark and the system's choice.
+    pub(crate) fn set_theme(&mut self, ctx: &egui::Context, theme: crate::config::Theme) {
+        self.settings.general.theme = theme;
+        ctx.set_theme(theme.preference());
+        self.save_settings();
     }
 
     pub(crate) fn open_file_dialog(&mut self) {
@@ -503,6 +590,18 @@ impl App {
             }
         }
 
+        if let Some(mission) = self.mission.as_ref().filter(|mission| mission.visible) {
+            overlay.extend_from_slice(&mission.lines);
+        }
+        // Target locks: dashes flowing from each object to what it has locked.
+        self.locks_shown = false;
+        if self.settings.objects.show_locks {
+            let pairs = crate::locks::active(recording, &self.scene.visible, time);
+            let view = crate::locks::View { camera: &self.camera, viewport_height: size.y, clock: self.started.elapsed().as_secs_f64() };
+            overlay.extend(crate::locks::lines(&pairs, recording, &self.scene.visible, &self.palette, &view));
+            self.locks_shown = !pairs.is_empty();
+        }
+
         let lighting = &self.settings.lighting;
         let recorded = recording.absolute_time(time).filter(|_| lighting.follow_recording_time);
         let (sun_lat, sun_lon) = match recorded {
@@ -617,7 +716,7 @@ impl App {
     fn handle_global_input(&mut self, ctx: &egui::Context) {
         let dropped = ctx.input(|i| i.raw.dropped_files.first().map(|file| file.path().to_owned()));
         if let Some(path) = dropped.filter(|p| !p.as_os_str().is_empty()) {
-            self.load_file(path);
+            self.open_dropped(path);
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) {
             self.open_file_dialog();
@@ -700,6 +799,7 @@ impl eframe::App for App {
         self.editing = ctx.input(|input| input.pointer.any_down()) || ctx.egui_wants_keyboard_input();
         self.poll_background(&ctx);
         self.handle_global_input(&ctx);
+        self.refresh_mission();
 
         egui::Panel::top("menu").show(ui, |ui| ui::menu::show(self, ui));
         if self.settings.panels.track_selection {
