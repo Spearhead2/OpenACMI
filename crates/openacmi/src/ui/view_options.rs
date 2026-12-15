@@ -47,11 +47,14 @@ pub(super) fn contents(app: &mut App, ui: &mut egui::Ui) {
     }
     ui.add_space(4.0);
     ui.checkbox(&mut settings.objects.show_labels, "Labels");
+    ui.checkbox(&mut settings.objects.show_locks, "Target locks")
+        .on_hover_text("A dashed line that flows from an object to the target it has locked, in the colour of the one holding the lock");
     ui.checkbox(&mut settings.grid.show, "Latitude / longitude grid");
     ui.checkbox(&mut settings.borders.show, "Country borders");
     ui.checkbox(&mut settings.earth.show_atmosphere, "Atmosphere");
     ui.checkbox(&mut settings.earth.show_stars, "Stars").on_hover_text("The stars seen with the naked eye, placed for the recorded date and time");
     threat_rings(ui, &mut settings.threats, &app.threat_sites);
+    mission(ui, &mut app.mission);
     ui.checkbox(&mut settings.lighting.enabled, "Sun lighting");
     ui.add_enabled(
         settings.lighting.enabled,
@@ -101,6 +104,19 @@ pub(super) fn contents(app: &mut App, ui: &mut egui::Ui) {
         ui.selectable_value(&mut settings.general.units, Units::Aviation, "ft / kt / nm");
         ui.selectable_value(&mut settings.general.units, Units::Metric, "metric");
     });
+}
+
+/// Steerpoints and lines from a pilot's file, while one is loaded.
+fn mission(ui: &mut egui::Ui, mission: &mut Option<crate::mission::Mission>) {
+    let Some(loaded) = mission else { return };
+    let mut remove = false;
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut loaded.visible, "Steerpoints & lines").on_hover_text(format!("From {} ({})", loaded.name, loaded.theater));
+        remove = ui.small_button("Remove").on_hover_text("Forget this file's steerpoints and lines").clicked();
+    });
+    if remove {
+        *mission = None;
+    }
 }
 
 /// Threat rings: on or off, which ranges, drawn how, and for which sides.

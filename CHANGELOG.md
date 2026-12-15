@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Target locks.** When an object has another locked, a thick, half-transparent dashed line flows from it to its target, in the colour of the one holding the lock. Two objects that have locked each other each get their own line, side by side. Switch it off with **Target locks** under **Show** in the View panel.
+- **Light and dark themes.** Three buttons at the right end of the menu bar switch the interface between light, dark, and whatever the system is set to.
+- **Falcon BMS steerpoints in the 3D view.** Drop a pilot's `callsign.ini` on the window, or use **File › Import Falcon BMS Steerpoints…**, and OpenACMI asks what the file is and which theatre it was flown in. It then draws the flight plan, the target points, the map lines and the preplanned threats over the world. Switch them off or remove them under **Show** in the View panel.
+
 ---
 
 ## [v0.4.2] - 2026-12-01

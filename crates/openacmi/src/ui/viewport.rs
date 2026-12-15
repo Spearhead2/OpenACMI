@@ -51,6 +51,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     }
 
+    if app.locks_shown {
+        ctx.request_repaint();
+    }
+
     // ── Overlays ─────────────────────────────────────────────────────────────
     let to_screen = |world| app.camera.project(world, size).map(|p| rect.min + egui::vec2(p.x, p.y));
     let pointer = response.hover_pos();
@@ -60,6 +64,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     app.ui.labels.refresh(&app.session);
     if app.settings.objects.show_labels {
         paint_labels(app, &painter, rect, &to_screen);
+    }
+    if let Some(mission) = app.mission.as_ref().filter(|mission| mission.visible) {
+        paint_mission(mission, app.camera.eye, &painter, rect, &to_screen);
     }
     for (handle, color) in [
         (app.session.secondary, egui::Color32::from_rgb(255, 204, 51)),
@@ -307,6 +314,51 @@ fn paint_labels(app: &App, painter: &egui::Painter, rect: egui::Rect, to_screen:
         let border_width = if is_selected { 2.0 } else { 1.0 };
         painter.rect_stroke(frame, 3.0, (border_width, colors.label_border.to_egui()), egui::StrokeKind::Outside);
         painter.galley(text_rect.min, galley, egui::Color32::BLACK);
+    }
+}
+
+/// The symbols and names of a mission's steerpoints, targets and threats.
+fn paint_mission(
+    mission: &crate::mission::Mission,
+    eye: glam::DVec3,
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    to_screen: &impl Fn(glam::DVec3) -> Option<egui::Pos2>,
+) {
+    use crate::mission::MarkKind;
+    let font = egui::FontId::proportional(11.5);
+    let shadow = egui::Color32::from_black_alpha(200);
+    for (mark, position) in mission.marks.iter().zip(&mission.mark_positions) {
+        // Beyond the horizon means hidden behind the Earth.
+        if position.dot(eye) < EARTH_RADIUS_M * EARTH_RADIUS_M * 0.999 {
+            continue;
+        }
+        let Some(at) = to_screen(*position).filter(|at| rect.expand(20.0).contains(*at)) else { continue };
+        let color = match mark.kind {
+            MarkKind::Threat => egui::Color32::from_rgb(255, 90, 80),
+            MarkKind::Steerpoint | MarkKind::Target => egui::Color32::WHITE,
+        };
+        // Drawn twice: a dark outline first, so it shows on any ground.
+        for (width, color) in [(3.5, shadow), (1.5, color)] {
+            match mark.kind {
+                MarkKind::Steerpoint => {
+                    painter.circle_stroke(at, 5.0, (width, color));
+                }
+                MarkKind::Target => {
+                    let corners = [egui::vec2(0.0, -6.5), egui::vec2(6.0, 4.5), egui::vec2(-6.0, 4.5)].map(|corner| at + corner);
+                    painter.add(egui::Shape::closed_line(corners.to_vec(), (width, color)));
+                }
+                MarkKind::Threat => {
+                    for (from, to) in [(egui::vec2(-4.5, -4.5), egui::vec2(4.5, 4.5)), (egui::vec2(-4.5, 4.5), egui::vec2(4.5, -4.5))] {
+                        painter.line_segment([at + from, at + to], (width, color));
+                    }
+                }
+            }
+        }
+        let corner = at + egui::vec2(9.0, 0.0);
+        for (offset, color) in [(egui::vec2(1.0, 1.0), shadow), (egui::Vec2::ZERO, color)] {
+            painter.text(corner + offset, egui::Align2::LEFT_CENTER, &mark.label, font.clone(), color);
+        }
     }
 }
 
