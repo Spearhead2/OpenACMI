@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [v0.4.3] - 2026-12-15
+
 ### Added
 
 - **Target locks.** When an object has another locked, a thick, half-transparent dashed line flows from it to its target, in the colour of the one holding the lock. Two objects that have locked each other each get their own line, side by side. Switch it off with **Target locks** under **Show** in the View panel.
@@ -140,6 +144,7 @@ Initial source release. OpenACMI is now written in Rust, on wgpu and egui.
 
 ---
 
+[v0.4.3]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.4.3
 [v0.4.2]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.4.2
 [v0.4.1]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.4.1
 [v0.4.0]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.4.0
