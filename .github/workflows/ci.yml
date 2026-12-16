@@ -1,5 +1,10 @@
 # Checks every pull request and every change to main: lints, tests, and a
 # release build packaged the way a release is, kept as a download on the run.
+#
+# It also runs on main every third day. GitHub deletes a build cache that
+# nothing has read for 7 days, and main's cache is the one pull requests and
+# patch releases start from: without the timed run, the first build after a
+# quiet week or more is from nothing (about 20 minutes, not 5).
 name: CI
 
 on:
@@ -8,6 +13,9 @@ on:
   push:
     branches: [main]
     paths-ignore: ["docs/wiki/**"]
+  schedule:
+    - cron: "23 5 */3 * *"
+  workflow_dispatch:
 
 permissions:
   contents: read

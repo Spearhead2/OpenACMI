@@ -28,6 +28,7 @@ OpenACMI is a free, open-source viewer for ACMI flight recordings: replay flight
 - [Event log and Session panels](Event-log-and-Session-panels)
 - [Real-time telemetry](Real-time-telemetry)
 - [Editing and saving](Editing-and-saving)
+- [Falcon BMS steerpoints](Falcon-BMS-steerpoints)
 
 ### Threat rings
 

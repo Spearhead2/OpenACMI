@@ -24,7 +24,9 @@ const LANE: f64 = 4.5;
 /// Dashes that pass a point each second.
 const SPEED: f64 = 1.6;
 /// No line is drawn with more dashes than this, however long it is.
-const MOST_DASHES: usize = 240;
+const MOST_DASHES: usize = 400;
+/// Metres in front of the camera where a line that passes it is cut off.
+const NEAREST: f64 = 0.5;
 /// Of each strand. They overlap a little, which brings the whole to about half.
 const ALPHA: u8 = 85;
 
@@ -81,55 +83,86 @@ pub fn lines(pairs: &[(ObjectHandle, ObjectHandle)], recording: &Recording, visi
 }
 
 fn stream(out: &mut Vec<LineVertex>, start: DVec3, end: DVec3, mutual: bool, rgb: [u8; 3], view: &View<'_>) {
-    let length = start.distance(end);
-    let Some(toward) = (end - start).try_normalize() else { return };
-    let eye = view.camera.eye;
-    // Metres that one point on screen covers at a place.
-    let scale = |place: DVec3| view.camera.meters_per_pixel(place.distance(eye).max(1.0), view.viewport_height).max(0.02);
-    // Across the line, as the camera sees it. It points the other way for a
-    // stream going the other way, which is what keeps two apart.
-    let across = |place: DVec3| toward.cross(place - eye).try_normalize().unwrap_or(DVec3::Y);
-    let lane = |place: DVec3| if mutual { across(place) * (LANE * scale(place)) } else { DVec3::ZERO };
-
-    // Metres along the line that one point on screen covers at a place. A
-    // line seen nearly end-on moves little on screen, so it takes more.
-    let along_scale = |place: DVec3| {
-        let sight = (place - eye).try_normalize().unwrap_or(DVec3::Z);
-        scale(place) / toward.cross(sight).length().max(0.05)
+    // Everything is laid out on the screen and then put back in the world,
+    // so that dashes keep their size however the line lies to the camera:
+    // across the view, or running away from it almost end-on.
+    let camera = view.camera;
+    let (right, up, forward) = (camera.right(), camera.up(), camera.forward());
+    // Right, up and depth, as the camera sees a place.
+    let seen = |place: DVec3| {
+        let from_eye = place - camera.eye;
+        DVec3::new(from_eye.dot(right), from_eye.dot(up), from_eye.dot(forward))
     };
+    let placed = |seen: DVec3| camera.eye + right * seen.x + up * seen.y + forward * seen.z;
+    // Points on screen for each unit of slope away from the middle of the view.
+    let height = view.viewport_height.max(1.0) as f64;
+    let focal = height / (2.0 * (camera.fov_y as f64 * 0.5).tan());
+
+    // The part of the line in front of the camera.
+    let (mut a, mut b) = (seen(start), seen(end));
+    if a.z < NEAREST && b.z < NEAREST {
+        return;
+    }
+    if a.z < NEAREST {
+        a = a.lerp(b, (NEAREST - a.z) / (b.z - a.z));
+    } else if b.z < NEAREST {
+        b = b.lerp(a, (NEAREST - b.z) / (a.z - b.z));
+    }
+    let on_screen = |seen: DVec3| glam::DVec2::new(seen.x, seen.y) * (focal / seen.z);
+    let (from, to) = (on_screen(a), on_screen(b));
+    let length = from.distance(to);
+    let Some(along) = (to - from).try_normalize() else { return };
+    // To the left of the way the dashes go. It is the other side for a line
+    // going the other way, which is what keeps two apart.
+    let across = glam::DVec2::new(-along.y, along.x);
+
+    // The stretch that can be in the window, as distances along the line on
+    // screen. The window's width is not known here: no window is wider than this.
+    let (mut shown_from, mut shown_to) = (0.0_f64, length);
+    for (at, step, limit) in [(from.x, along.x, height * 2.5), (from.y, along.y, height * 0.6)] {
+        if step.abs() < 1e-9 {
+            if at.abs() > limit {
+                return;
+            }
+            continue;
+        }
+        let (one, other) = ((-limit - at) / step, (limit - at) / step);
+        shown_from = shown_from.max(one.min(other));
+        shown_to = shown_to.min(one.max(other));
+    }
+    if shown_to <= shown_from {
+        return;
+    }
+
+    // The place in the world that is drawn at a distance along the line on
+    // screen, and to its side. Equal steps on screen are not equal steps in
+    // the world: far parts of the line are squeezed together.
+    let place = |distance: f64, aside: f64| {
+        let part = distance / length;
+        let part = part * a.z / (part * a.z + (1.0 - part) * b.z);
+        let centre = a.lerp(b, part);
+        let aside = across * (aside * centre.z / focal);
+        placed(centre + DVec3::new(aside.x, aside.y, 0.0))
+    };
+    let lane = if mutual { LANE } else { 0.0 };
     let color = [rgb[0], rgb[1], rgb[2], ALPHA];
-    // One dash, between two distances along the line.
-    let mut dash = |from: f64, to: f64| {
-        let (from, to) = (from.max(0.0), to.min(length));
-        if to <= from {
-            return;
-        }
-        let ends = [start + toward * from, start + toward * to].map(|place| (place + lane(place), across(place) * scale(place)));
-        for strand in 0..STRANDS {
-            let aside = (strand as f64 / (STRANDS - 1) as f64 - 0.5) * WIDTH;
-            out.extend(ends.map(|(place, side)| LineVertex::new(place + side * aside, color)));
-        }
-    };
 
-    // Dashes sit a fixed distance apart on screen, so the walk along the
-    // line counts in screen points and starts a dash at every whole spacing.
+    // A dash starts at every whole spacing, moved on by the clock.
     let phase = (view.clock * SPEED).fract();
-    // The one that is partly out of the source already.
-    let first_gap = SPACING * along_scale(start);
-    dash(0.0, (phase - 1.0 + DASH / SPACING) * first_gap);
-    let (mut along, mut walked, mut dashes) = (0.0, 1.0 - phase, 0);
-    while along < length && dashes < MOST_DASHES {
-        let gap = SPACING * along_scale(start + toward * along);
-        let step = (gap * 0.2).max(0.5);
-        let gained = step / gap;
-        if walked + gained >= 1.0 {
-            let at = along + (1.0 - walked) * gap;
-            dash(at, at + gap * DASH / SPACING);
-            dashes += 1;
-            walked -= 1.0;
+    let first = ((shown_from - DASH) / SPACING - phase).floor().max(-1.0) as i64;
+    for dash in (first..).take(MOST_DASHES) {
+        let begins = (dash as f64 + phase) * SPACING;
+        if begins >= shown_to {
+            break;
         }
-        walked += gained;
-        along += step;
+        let (begins, ends) = (begins.max(0.0), (begins + DASH).min(length));
+        if ends <= begins {
+            continue;
+        }
+        for strand in 0..STRANDS {
+            let aside = lane + (strand as f64 / (STRANDS - 1) as f64 - 0.5) * WIDTH;
+            out.extend([begins, ends].map(|distance| LineVertex::new(place(distance, aside), color)));
+        }
     }
 }
 
@@ -180,5 +213,31 @@ mod tests {
         let sides = |lines: &[LineVertex]| lines.iter().map(|vertex| world(vertex).y).fold((f64::MAX, f64::MIN), |(low, high), y| (low.min(y), high.max(y)));
         let (there, back) = (sides(&there), sides(&back));
         assert!(there.0 > back.1 || back.0 > there.1, "{there:?} and {back:?}");
+    }
+
+    /// The line runs away from the camera almost end-on, from close by to
+    /// far off: its dashes must still be the same size on screen.
+    #[test]
+    fn dashes_keep_their_size_seen_nearly_end_on() {
+        let camera = camera();
+        let viewport = glam::Vec2::new(1600.0, 900.0);
+        let (start, end) = (DVec3::new(-30.0, -20.0, 19_900.0), DVec3::new(900.0, 400.0, 2_000.0));
+        let mut lines = Vec::new();
+        stream(&mut lines, start, end, false, [255, 0, 0], &view(&camera, 0.3));
+        let seen: Vec<glam::Vec2> = lines.iter().map(|vertex| camera.project(world(vertex), viewport).unwrap()).collect();
+        let dashes: Vec<&[glam::Vec2]> = seen.chunks(STRANDS * 2).collect();
+        assert!(dashes.len() > 5, "{} dashes", dashes.len());
+        // The first and last may be cut short by the ends of the line.
+        for dash in &dashes[1..dashes.len() - 1] {
+            let long = dash[0].distance(dash[1]) as f64;
+            let wide = dash[0].distance(dash[STRANDS * 2 - 2]) as f64;
+            assert!((long - DASH).abs() < 0.5, "a dash {long} points long");
+            assert!((wide - WIDTH).abs() < 0.3, "a dash {wide} points wide");
+        }
+        // And evenly spaced.
+        for pair in dashes[1..dashes.len() - 1].windows(2) {
+            let apart = pair[0][0].distance(pair[1][0]) as f64;
+            assert!((apart - SPACING).abs() < 0.5, "dashes {apart} points apart");
+        }
     }
 }

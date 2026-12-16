@@ -15,6 +15,8 @@ The zip it builds is kept on the run for 14 days, which is a convenient way to t
 
 Changes that only touch `docs/wiki` skip CI.
 
+CI also runs on `main` every third day with nothing changed, to keep its build cache: see [Build time](#build-time).
+
 Both CI and a local build use the Rust version named in `rust-toolchain.toml`, so a new Rust release cannot fail a check by itself. Raise the version there on purpose.
 
 ## Making a release
@@ -50,6 +52,8 @@ The notes are that version's section of the changelog, with the download instruc
 |---|---|---|
 | `x.0.0`, `0.x.0` | From nothing | 20 minutes |
 | `0.0.x` | From the build cache CI keeps for `main` | 5 minutes |
+
+GitHub deletes a cache that nothing has read for 7 days. CI therefore also runs on `main` every third day, which keeps the cache alive through a quiet spell. If a patch release still takes 20 minutes, the cache was missing: look at the **Run actions/cache/restore** step of the run, which says whether one was found.
 
 ### A dry run
 
