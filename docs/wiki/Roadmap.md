@@ -17,6 +17,9 @@ Have another idea? [Post it in an issue](https://github.com/Spearhead2/OpenACMI/
 - Editing a recording: an object's identity, 3D model and air-defence system
 - Threat rings for SAMs, guns and radars, from an editable database
 - Marking when an aircraft is inside a threat envelope
+- Target locks drawn in the 3D view
+- Falcon BMS steerpoints, map lines and preplanned threats from a pilot's `callsign.ini`
+- Light and dark themes
 
 ## Planned
 
@@ -33,7 +36,6 @@ Have another idea? [Post it in an issue](https://github.com/Spearhead2/OpenACMI/
 
 ### Analysis
 
-- Display of radar locks
 - A weapons employment log and shot analysis
 - Comparing two recordings in one session
 - Threat rings: switching single systems on and off, and showing ceiling and minimum range

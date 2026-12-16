@@ -21,6 +21,7 @@ The format leaves a lot to the recorder, and recorders use that freedom. These a
 
 - **Time counted from midnight.** A BMS recording lists every object's starting state first and then counts time from midnight, so its first moment may be "34,000 seconds". OpenACMI treats the opening state as belonging to that first moment, so the recording starts where the flight does.
 - **Air defences are not tagged.** BMS records a SAM launcher as an ordinary ground vehicle. OpenACMI therefore recognises air defences by name, not by type. See [Air Defence Database](Air-Defence-Database#how-an-object-is-matched-to-a-system).
+- **Steerpoints come from the pilot's file.** The recording does not hold the flight plan. OpenACMI can draw it from the pilot's `callsign.ini`: see [Falcon BMS steerpoints](Falcon-BMS-steerpoints).
 - **Batteries are many vehicles.** Each launcher and radar is its own object. OpenACMI groups them into [sites](Threat-rings#sites).
 
 ### DCS World

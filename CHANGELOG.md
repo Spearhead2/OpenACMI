@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The target lock line keeps the same thickness and the same dashes along its whole length. Seen running away from the camera, it used to be thick with long dashes at the near end and thin with short ones at the far end
+
 ---
 
 ## [v0.4.3] - 2026-12-15

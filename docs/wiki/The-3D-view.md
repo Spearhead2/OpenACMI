@@ -60,9 +60,22 @@ And for the rest of the picture:
 | Switch | What it shows |
 |---|---|
 | Labels | Name tags next to objects. They never overlap; the nearest objects get theirs first |
+| Target locks | A line from each object to the target it has locked. See [below](#target-locks) |
 | Latitude / longitude grid | The grid, with a finer one when the camera is low |
 | Country borders | Borders of countries |
 | Threat rings | See [Threat rings](Threat-rings) |
+| Steerpoints & lines | A Falcon BMS pilot's flight plan. Shown only while one is loaded: see [Falcon BMS steerpoints](Falcon-BMS-steerpoints) |
+
+## Target locks
+
+When a recording says that an object has locked a target, a dashed, half-transparent line joins the two. Its dashes flow from the object holding the lock towards its target, and it has the colour of the object holding the lock.
+
+- Two objects that have locked each other get two lines side by side, one flowing each way.
+- An object with several locks gets a line to each target.
+- A line is drawn only while both objects are shown. Hiding a kind of object under **Show** hides its locks too.
+- The dashes keep flowing while playback is paused.
+
+Not every recorder writes locks. The property is `LockedTarget`: see [ACMI file format](ACMI-file-format).
 
 ## Objects
 
@@ -89,6 +102,18 @@ Everything that is not an aircraft leaves a line.
 ## Units
 
 **Units** at the bottom of the View panel switches the whole program between feet, knots and nautical miles, and metric.
+
+## Light and dark themes
+
+Three buttons at the right end of the menu bar set the look of the panels and menus:
+
+| Button | Theme |
+|---|---|
+| Sun | Light |
+| Moon | Dark |
+| Monitor | Follow Windows' own light or dark setting. This is the default |
+
+The choice is kept in your settings. It does not change the 3D view itself.
 
 ## Render information
 
