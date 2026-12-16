@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [v0.4.4] - 2026-12-15
+
 ### Fixed
 - The target lock line keeps the same thickness and the same dashes along its whole length. Seen running away from the camera, it used to be thick with long dashes at the near end and thin with short ones at the far end
 
@@ -147,6 +151,7 @@ Initial source release. OpenACMI is now written in Rust, on wgpu and egui.
 
 ---
 
+[v0.4.4]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.4.4
 [v0.4.3]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.4.3
 [v0.4.2]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.4.2
 [v0.4.1]: https://github.com/Spearhead2/OpenACMI/releases/tag/v0.4.1
